@@ -1,0 +1,145 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-03T21:20:00Z"
+ },
+ "title": "ReaNotes M5: lasso, shapes, images, pencil",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 755,
+   "h": 1133,
+   "title": "1. Lasso"
+  },
+  "LassoOptions.dc.html": {
+   "x": 835,
+   "y": 0,
+   "w": 755,
+   "h": 1133,
+   "title": "2. What the lasso picks, and paste"
+  },
+  "Shapes.dc.html": {
+   "x": 1670,
+   "y": 0,
+   "w": 755,
+   "h": 1133,
+   "title": "3. Draw and hold"
+  },
+  "ShapeTool.dc.html": {
+   "x": 0,
+   "y": 1533,
+   "w": 755,
+   "h": 1133,
+   "title": "4. Shape tool"
+  },
+  "Insert.dc.html": {
+   "x": 835,
+   "y": 1533,
+   "w": 755,
+   "h": 1133,
+   "title": "5. Insert a picture"
+  },
+  "Picture.dc.html": {
+   "x": 1670,
+   "y": 1533,
+   "w": 755,
+   "h": 1133,
+   "title": "6. Edit a picture"
+  },
+  "PictureSize.dc.html": {
+   "x": 0,
+   "y": 3066,
+   "w": 755,
+   "h": 1133,
+   "title": "7. Large pictures"
+  },
+  "Pencil.dc.html": {
+   "x": 835,
+   "y": 3066,
+   "w": 755,
+   "h": 1133,
+   "title": "8. Pencil settings"
+  },
+  "Arabic.dc.html": {
+   "x": 1670,
+   "y": 3066,
+   "w": 755,
+   "h": 1133,
+   "title": "9. Arabic"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "LassoOptions.dc.html",
+  "Shapes.dc.html",
+  "ShapeTool.dc.html",
+  "Insert.dc.html",
+  "Picture.dc.html",
+  "PictureSize.dc.html",
+  "Pencil.dc.html",
+  "Arabic.dc.html"
+ ],
+ "notes": {
+  "a": {
+   "x": 0,
+   "y": 1193,
+   "w": 360,
+   "text": "Moving, resizing, turning, recolouring and deleting can all be undone. Selections can be cut or copied to another page or notebook. A mixed Arabic and English selection moves as it is; text is never reflowed or re-directed."
+  },
+  "b": {
+   "x": 835,
+   "y": 1193,
+   "w": 360,
+   "text": "Long press with the lasso on empty paper to paste. Your choices here are remembered."
+  },
+  "c": {
+   "x": 1670,
+   "y": 1193,
+   "w": 360,
+   "text": "Q1: is draw-and-hold (about half a second) the main way to make shapes, with the Shapes tool for those who prefer it? Proposal: both."
+  },
+  "d": {
+   "x": 0,
+   "y": 2726,
+   "w": 360,
+   "text": "Shapes and pictures are shared in PDFs as standard annotations, like your ink, so other apps can hide or delete them."
+  },
+  "e": {
+   "x": 835,
+   "y": 2726,
+   "w": 360,
+   "text": "The system pickers mean ReaNotes needs no storage or camera permission."
+  },
+  "f": {
+   "x": 1670,
+   "y": 2726,
+   "w": 360,
+   "text": "Q2: pictures always sit under ink. “To back” and “To front” order them among pictures and text boxes. Is that right?"
+  },
+  "g": {
+   "x": 0,
+   "y": 4259,
+   "w": 360,
+   "text": "Q3: ask like this for large pictures, with “Remember my choice” (my proposal), or always keep the original?"
+  },
+  "h": {
+   "x": 835,
+   "y": 4259,
+   "w": 360,
+   "text": "Q4: what should the pencil swipe do by default? Proposal: switch between the last two tools.\n\nQ5: double tap needs OPPO’s kit. Do you want to register for it now, so it can go into this milestone, or later?"
+  },
+  "i": {
+   "x": 1670,
+   "y": 4259,
+   "w": 360,
+   "text": "Please check the Arabic wording."
+  }
+ },
+ "designSystems": []
+}
