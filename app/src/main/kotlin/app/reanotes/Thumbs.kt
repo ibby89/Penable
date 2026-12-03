@@ -6,7 +6,6 @@ package app.reanotes
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
-import android.graphics.Paint
 import android.os.Handler
 import android.os.Looper
 import android.util.LruCache
@@ -45,12 +44,7 @@ object Thumbs {
                 canvas.scale(scale, scale)
                 PaperDrawing().draw(canvas, page)
             }
-            val ink = Paint(Paint.ANTI_ALIAS_FLAG)
-            content.texts.forEach { TextItem(it).draw(canvas) }
-            for (data in content.strokes) {
-                ink.color = data.color
-                canvas.drawPath(data.toItem().path, ink)
-            }
+            paintPage(canvas, content.texts.map(::TextItem), content.strokes.map { it.toItem() })
             ui.post {
                 cache.put(key, bitmap)
                 if (view.tag == key) view.setImageBitmap(bitmap)

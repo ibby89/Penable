@@ -4,6 +4,7 @@
 package app.reanotes
 
 import android.graphics.Bitmap
+import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
@@ -62,6 +63,37 @@ class Item(val data: StrokeData, ink: Stroke?) {
     }
 }
 
+/** Highlighting lies behind writing and typing; everything else is drawn over them. */
+val Tool.behind get() = this == Tool.HIGHLIGHTER || this == Tool.TEXT_HIGHLIGHT
+
+/** Blends highlighting into what is there, so that dark print under it stays dark. */
+fun highlightPaint() = Paint(Paint.ANTI_ALIAS_FLAG).apply { blendMode = BlendMode.MULTIPLY }
+
+private fun paintHighlights(canvas: Canvas, items: List<Item>, paint: Paint) {
+    for (item in items) {
+        if (!item.data.tool.behind) continue
+        paint.color = item.data.color
+        canvas.drawPath(item.path, paint)
+    }
+}
+
+/** Typed boxes and then ink, with the highlighting put back where a box's colour hid it. */
+private fun paintFront(canvas: Canvas, texts: List<TextItem>, items: List<Item>, ink: Paint, highlight: Paint) {
+    for (text in texts) text.draw(canvas) { paintHighlights(it, items, highlight) }
+    for (item in items) {
+        if (item.data.tool.behind) continue
+        ink.color = item.data.color
+        canvas.drawPath(item.path, ink)
+    }
+}
+
+/** A whole page's contents onto [canvas], which already shows its paper. */
+fun paintPage(canvas: Canvas, texts: List<TextItem>, items: List<Item>) {
+    val highlight = highlightPaint()
+    paintHighlights(canvas, items, highlight)
+    paintFront(canvas, texts, items, Paint(Paint.ANTI_ALIAS_FLAG), highlight)
+}
+
 /** One page's ink and where the page sits in the column of pages. */
 /** Text lies under the ink, so typed notes can be written over. */
 class Layer(val area: RectF, val items: List<Item>, val texts: List<TextItem> = emptyList())
@@ -77,6 +109,14 @@ class StrokeCache(private val snapshot: () -> List<Layer>, private val onReady: 
         val canvas = Canvas(bitmap)
         /** Nothing is painted here, so it is neither drawn nor uploaded. */
         var blank = true
+
+        /**
+         * Highlighting, kept apart so that it can be blended into the paper or
+         * PDF below the tiles. Made only for tiles that have some.
+         */
+        var under: Bitmap? = null
+        var underCanvas: Canvas? = null
+        var underBlank = true
     }
 
     private class Frame(width: Int, height: Int) {
@@ -94,6 +134,7 @@ class StrokeCache(private val snapshot: () -> List<Layer>, private val onReady: 
     private val ui = Handler(Looper.getMainLooper())
     // No anti-aliasing: neighbouring tiles must meet exactly when scaled.
     private val tilePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val underPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply { blendMode = BlendMode.MULTIPLY }
 
     private var front: Frame? = null
     private val spare = ArrayDeque<Frame>()
@@ -137,6 +178,10 @@ class StrokeCache(private val snapshot: () -> List<Layer>, private val onReady: 
         toView.postConcat(pageToView)
         canvas.save()
         canvas.concat(toView)
+        for (tile in frame.tiles) {
+            val under = tile.under ?: continue
+            if (!tile.underBlank) canvas.drawBitmap(under, tile.left.toFloat(), tile.top.toFloat(), underPaint)
+        }
         for (tile in frame.tiles) {
             if (tile.blank) continue
             canvas.drawBitmap(tile.bitmap, tile.left.toFloat(), tile.top.toFloat(), tilePaint)
@@ -196,6 +241,7 @@ class StrokeCache(private val snapshot: () -> List<Layer>, private val onReady: 
 
         // Local objects: the UI thread and the worker may both be here.
         val ink = Paint(Paint.ANTI_ALIAS_FLAG)
+        val highlight = highlightPaint()
         val matrix = Matrix()
         val tileRegion = RectF()
         for (tile in frame.tiles) {
@@ -209,31 +255,48 @@ class StrokeCache(private val snapshot: () -> List<Layer>, private val onReady: 
                 val texts = layer.texts.filter { RectF.intersects(it.bounds, local) }
                 if (hit.isEmpty() && texts.isEmpty()) null else Layer(layer.area, hit, texts)
             }
+            matrix.set(frame.pageToFrame)
+            matrix.postTranslate(-tile.left.toFloat(), -tile.top.toFloat())
+            clip.offset(-tile.left, -tile.top)
+
+            val behind = inTile.any { layer -> layer.items.any { it.data.tool.behind } }
+            if (behind && tile.under == null) {
+                val bitmap = Bitmap.createBitmap(TILE, TILE, Bitmap.Config.ARGB_8888)
+                tile.under = bitmap
+                tile.underCanvas = Canvas(bitmap)
+            }
             // Leaving an untouched blank tile alone spares re-uploading it.
+            if (behind || !tile.underBlank) {
+                paint(tile.underCanvas!!, clip, matrix, inTile) { canvas, layer ->
+                    paintHighlights(canvas, layer.items, highlight)
+                }
+                if (behind) tile.underBlank = false
+                else if (area == null) tile.underBlank = true
+            }
             if (inTile.isEmpty() && tile.blank) continue
             if (inTile.isNotEmpty()) tile.blank = false
             else if (area == null) tile.blank = true
-            clip.offset(-tile.left, -tile.top)
-            val canvas = tile.canvas
-            canvas.save()
-            canvas.clipRect(clip)
-            canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-            matrix.set(frame.pageToFrame)
-            matrix.postTranslate(-tile.left.toFloat(), -tile.top.toFloat())
-            canvas.setMatrix(matrix)
-            for (layer in inTile) {
-                canvas.save()
-                canvas.translate(layer.area.left, layer.area.top)
-                canvas.clipRect(0f, 0f, layer.area.width(), layer.area.height())
-                for (text in layer.texts) text.draw(canvas)
-                for (item in layer.items) {
-                    ink.color = item.data.color
-                    canvas.drawPath(item.path, ink)
-                }
-                canvas.restore()
+            paint(tile.canvas, clip, matrix, inTile) { canvas, layer ->
+                paintFront(canvas, layer.texts, layer.items, ink, highlight)
             }
+        }
+    }
+
+    private inline fun paint(
+        canvas: Canvas, clip: Rect, matrix: Matrix, layers: List<Layer>, draw: (Canvas, Layer) -> Unit,
+    ) {
+        canvas.save()
+        canvas.clipRect(clip)
+        canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+        canvas.setMatrix(matrix)
+        for (layer in layers) {
+            canvas.save()
+            canvas.translate(layer.area.left, layer.area.top)
+            canvas.clipRect(0f, 0f, layer.area.width(), layer.area.height())
+            draw(canvas, layer)
             canvas.restore()
         }
+        canvas.restore()
     }
 
     private companion object {

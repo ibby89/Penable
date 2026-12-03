@@ -115,11 +115,7 @@ class Search(
             val here = mutableListOf<RectF>()
             page.pdf?.let { ref ->
                 if (Build.VERSION.SDK_INT >= 35) {
-                    runCatching {
-                        Pdf.with(ref.doc) { renderer ->
-                            renderer.openPage(ref.index).use { p -> p.searchText(query).flatMap { it.bounds } }
-                        }
-                    }.onSuccess { here += it }.onFailure { Log.e("ReaNotes", "search failed", it) }
+                    runCatching { Pdf.search(ref, query) }.onSuccess { here += it }.onFailure { Log.e("ReaNotes", "search failed", it) }
                 }
             }
             val done = java.util.concurrent.CountDownLatch(1)

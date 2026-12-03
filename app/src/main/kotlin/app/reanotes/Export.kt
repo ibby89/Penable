@@ -38,16 +38,28 @@ class Export(private val context: Context, private val progress: (Int, Int) -> U
         }
         // The look of every typed box, a page each.
         val boxes = contents.flatMap { it.texts }.map(::TextItem)
+        val under = contents.flatMap { page ->
+            val highlights = page.strokes.filter { it.tool.behind }.map { it.toItem() }
+            page.texts.map { highlights }
+        }
         val looks = if (boxes.isEmpty()) null else drawn(boxes.map { it.bounds.width() to it.bounds.height() }) { i, canvas ->
             canvas.translate(-boxes[i].box.x, -boxes[i].box.y)
-            boxes[i].draw(canvas)
+            boxes[i].draw(canvas) { c ->
+                val paint = highlightPaint()
+                for (item in under[i]) {
+                    paint.color = item.data.color
+                    c.drawPath(item.path, paint)
+                }
+            }
         }
         var nextBlank = 0
         var nextBox = 0
         val out = pages.mapIndexed { i, (number, page) ->
             progress(i + 1, pages.size)
             val marks = ArrayList<Annot>()
-            // Typed text lies under the ink, as on screen.
+            // As on screen: highlighting, then typed text, then ink.
+            val (behind, front) = contents[i].strokes.partition { it.tool.behind }
+            behind.forEach { marks += annotation(it) }
             for (box in contents[i].texts) {
                 val look = boxes[nextBox].bounds
                 marks += Annot.Box(
@@ -55,7 +67,7 @@ class Export(private val context: Context, private val progress: (Int, Int) -> U
                     look.left + ceil(look.width()), look.top + ceil(look.height()), box.text,
                 )
             }
-            contents[i].strokes.forEach { marks += annotation(it) }
+            front.forEach { marks += annotation(it) }
             val ref = page.pdf
             val source = if (ref == null) paper!! else sources.getOrPut(ref.doc) {
                 PdfFile(Store.library.pdfFile(ref.doc).readBytes())
@@ -79,12 +91,7 @@ class Export(private val context: Context, private val progress: (Int, Int) -> U
             val canvas = Canvas(bitmap)
             canvas.scale(scale, scale)
             if (ref == null) PaperDrawing().draw(canvas, page)
-            content.texts.forEach { TextItem(it).draw(canvas) }
-            val ink = Paint(Paint.ANTI_ALIAS_FLAG)
-            for (stroke in content.strokes) {
-                ink.color = stroke.color
-                canvas.drawPath(stroke.toItem().path, ink)
-            }
+            paintPage(canvas, content.texts.map(::TextItem), content.strokes.map { it.toItem() })
             val one = drawn(listOf(page.width to page.height)) { _, c ->
                 c.drawColor(Color.WHITE)
                 c.scale(1 / scale, 1 / scale)

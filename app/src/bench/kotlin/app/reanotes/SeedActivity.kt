@@ -53,9 +53,23 @@ class SeedActivity : Activity() {
             }
             StrokeData(n + 1L, Tool.PEN, 0xFF17202A.toInt(), 1.2f, samples)
         }
+        // `--ei marks N` adds N broad highlighter strokes across the top rows.
+        val marks = (0 until intent.getIntExtra("marks", 0)).map { n ->
+            val samples = FloatArray(40 * STRIDE)
+            for (i in 0 until 40) {
+                val o = i * STRIDE
+                samples[o] = 30f + i * 13f
+                samples[o + 1] = 60f + n * 48f
+                samples[o + 2] = i * 5f
+                samples[o + 3] = 0.5f
+                samples[o + 4] = 0.5f
+                samples[o + 5] = 1f
+            }
+            StrokeData(50_000L + n, Tool.HIGHLIGHTER, 0x80FFD60A.toInt(), 16f, samples)
+        }
         Journal(library.pageFile(page)).apply {
             load()
-            append(Edit(strokes, emptyList(), addedText = texts(intent.getIntExtra("texts", 0))))
+            append(Edit(strokes + marks, emptyList(), addedText = texts(intent.getIntExtra("texts", 0))))
             close()
         }
         getSharedPreferences("library", MODE_PRIVATE).edit().putLong("open", book.id).commit()
@@ -72,6 +86,14 @@ class SeedActivity : Activity() {
             Pdf.prepare(doc)
             val imported = library.createPdfNotebook(ROOT, name.removeSuffix(".pdf"), doc, sizes, password)
             getSharedPreferences("library", MODE_PRIVATE).edit().putLong("open", imported.id).commit()
+        }
+        // `--es find "a,b"` logs how often each is found on page 1 of the imported pdf.
+        intent.getStringExtra("find")?.takeIf { android.os.Build.VERSION.SDK_INT >= 35 }?.let { queries ->
+            Store.open(this)
+            val doc = java.io.File(filesDir, "pdf").listFiles()!!.first { !it.name.endsWith(".view.pdf") }.nameWithoutExtension.toLong()
+            for (q in queries.split(",")) {
+                android.util.Log.i("Probe", "$q: ${Pdf.search(app.reanotes.core.PdfRef(doc, 0, 595f, 842f), q).size}")
+            }
         }
         // `--es export selectable|flat` also writes the notebook to out.pdf there.
         intent.getStringExtra("export")?.let { mode ->

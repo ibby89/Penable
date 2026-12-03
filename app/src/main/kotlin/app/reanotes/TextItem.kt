@@ -256,9 +256,18 @@ class TextItem(val box: TextBox) {
     }
 
     /** The tile painter and the screen may both draw, and a layout is not thread safe. */
+    /** [onBackground] paints what belongs between a box's colour and its words. */
     @Synchronized
-    fun draw(canvas: Canvas) {
-        if (box.background != 0) canvas.drawRoundRect(bounds, 4f, 4f, fill)
+    fun draw(canvas: Canvas, onBackground: ((Canvas) -> Unit)? = null) {
+        if (box.background != 0) {
+            canvas.drawRoundRect(bounds, 4f, 4f, fill)
+            if (onBackground != null) {
+                canvas.save()
+                canvas.clipRect(bounds)
+                onBackground(canvas)
+                canvas.restore()
+            }
+        }
         canvas.save()
         canvas.translate(box.x, box.y)
         canvas.scale(1 / UNITS, 1 / UNITS)

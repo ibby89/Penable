@@ -3,11 +3,14 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 package app.reanotes
 
+import android.annotation.TargetApi
 import android.app.Activity
 import android.app.AlertDialog
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.RectF
+import android.graphics.pdf.models.selection.SelectionBoundary
 import android.graphics.pdf.LoadParams
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
@@ -22,6 +25,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.Toast
 import app.reanotes.core.PdfRef
+import app.reanotes.core.findAll
 import app.reanotes.core.pdf.PdfFile
 import app.reanotes.core.pdf.PdfWriter
 import java.io.ByteArrayOutputStream
@@ -55,6 +59,26 @@ object Pdf {
         open[doc] = renderer
         while (open.size > KEEP) open.remove(open.keys.first())?.close()
         return use(renderer)
+    }
+
+    /**
+     * Where [query] is on a page. The engine's own search wants the exact letters,
+     * which Arabic seldom survives, so the page's text is matched here too.
+     */
+    @TargetApi(35)
+    fun search(ref: PdfRef, query: String): List<RectF> = with(ref.doc) { renderer ->
+        renderer.openPage(ref.index).use { page ->
+            val text = page.textContents.joinToString("\n") { it.text }
+            val found = findAll(text, query, extracted = true).flatMap { range ->
+                page.selectContent(SelectionBoundary(range.first), SelectionBoundary(range.last + 1))
+                    ?.selectedTextContents?.flatMap { it.bounds }.orEmpty()
+            }.toMutableList()
+            // Text the engine cuts short can still be searched by the engine itself.
+            for (rect in page.searchText(query).flatMap { it.bounds }) {
+                if (found.none { RectF.intersects(it, rect) }) found += rect
+            }
+            found
+        }
     }
 
     /**
