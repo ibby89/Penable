@@ -153,4 +153,11 @@
     <string name="no_bookmarks">لا توجد إشارات مرجعية بعد. استخدم زر الإشارة أثناء قراءة الصفحة.</string>
     <string name="save">حفظ</string>
     <string name="remove">إزالة</string>
+    <string name="import_pdf">استيراد PDF</string>
+    <string name="importing">جارٍ الاستيراد…</string>
+    <string name="import_failed">تعذّر فتح هذا الملف بصيغة PDF.</string>
+    <string name="password">كلمة المرور</string>
+    <string name="password_needed">ملف PDF هذا محمي.</string>
+    <string name="wrong_password">كلمة المرور غير صحيحة.</string>
+    <string name="open">فتح</string>
 </resources>

@@ -39,6 +39,8 @@ class PaperDrawing {
         val w = page.width
         val h = page.height
         canvas.drawRect(0f, 0f, w, h, white)
+        // A PDF page brings its own look, drawn over this.
+        if (page.pdf != null) return
         when (page.paper) {
             Paper.PLAIN -> {}
             Paper.RULED -> rows(SPACING * 3, h - SPACING) { canvas.drawRect(0f, it, w, it + 0.6f, line) }

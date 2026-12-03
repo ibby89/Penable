@@ -5,6 +5,7 @@ package app.reanotes
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.os.Handler
 import android.os.Looper
@@ -31,10 +32,19 @@ object Thumbs {
         Store.read(page.id, painter) { content ->
             if (content == null || view.tag != key) return@read
             val scale = width / page.width
-            val bitmap = Bitmap.createBitmap(width, (page.height * scale).toInt(), Bitmap.Config.RGB_565)
+            val height = maxOf(1, (page.height * scale).toInt())
+            // PDF pages can only be painted into this format.
+            val format = if (page.pdf != null) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
+            val bitmap = Bitmap.createBitmap(width, height, format)
             val canvas = Canvas(bitmap)
-            canvas.scale(scale, scale)
-            PaperDrawing().draw(canvas, page)
+            val ref = page.pdf
+            if (ref != null) {
+                Pdf.render(ref, bitmap, Matrix().apply { setScale(scale, scale) })
+                canvas.scale(scale, scale)
+            } else {
+                canvas.scale(scale, scale)
+                PaperDrawing().draw(canvas, page)
+            }
             val ink = Paint(Paint.ANTI_ALIAS_FLAG)
             content.texts.forEach { TextItem(it).draw(canvas) }
             for (data in content.strokes) {

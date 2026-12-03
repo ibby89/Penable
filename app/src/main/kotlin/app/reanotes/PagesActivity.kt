@@ -234,7 +234,7 @@ class PagesActivity : Activity() {
     }
 
     private fun paper() {
-        val page = pages.firstOrNull { it.id == selected } ?: return
+        val page = pages.firstOrNull { it.id == selected }?.takeIf { it.pdf == null } ?: return
         choosePaper(this, page.paper) { paper ->
             Store.change({ setPaper(notebook, page.id, paper) }) { select(0) }
         }

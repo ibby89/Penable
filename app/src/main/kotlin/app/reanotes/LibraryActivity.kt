@@ -4,6 +4,8 @@
 package app.reanotes
 
 import android.app.Activity
+import android.widget.Toast
+import android.net.Uri
 import android.app.ActivityOptions
 import android.app.AlertDialog
 import android.content.ClipData
@@ -37,6 +39,8 @@ private const val BIN = -1L
 private const val SIDEBAR_FROM_DP = 840
 
 /** One line of the list. */
+private const val PICK_PDF = 2
+
 private sealed class Row {
     class Heading(val label: Int) : Row()
     object Columns : Row()
@@ -91,7 +95,9 @@ class LibraryActivity : Activity() {
         build()
         // Reopening the app returns to the notebook that was left open.
         val open = prefs.getLong("open", 0)
-        if (savedInstanceState == null && library.get(open)?.deleted == 0L) openNotebook(open, null)
+        if (savedInstanceState == null && !receive(intent) &&
+            library.get(open)?.deleted == 0L
+        ) openNotebook(open, null)
     }
 
     override fun onStart() {
@@ -135,7 +141,7 @@ class LibraryActivity : Activity() {
             isClickable = true
             isFocusable = true
             setOnClickListener {
-                NewItemDialog(this@LibraryActivity, folder) { id, isFolder ->
+                NewItemDialog(this@LibraryActivity, folder, ::pickPdf) { id, isFolder ->
                     if (isFolder) enter(id) else {
                         show()
                         openNotebook(id, null)
@@ -173,6 +179,57 @@ class LibraryActivity : Activity() {
                 fitSystemBars(this@LibraryActivity)
             },
         )
+    }
+
+    // Importing
+
+    private fun pickPdf() {
+        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .setType("application/pdf")
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        @Suppress("DEPRECATION")
+        startActivityForResult(pick, PICK_PDF)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != PICK_PDF || resultCode != RESULT_OK || data == null) return
+        val many = data.clipData
+        import(if (many != null) List(many.itemCount) { many.getItemAt(it).uri } else listOfNotNull(data.data))
+    }
+
+    /** One file is opened at once; several are listed in the folder. */
+    private fun import(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        Toast.makeText(this, R.string.importing, Toast.LENGTH_SHORT).show()
+        PdfImport(this, folder.coerceAtLeast(ROOT)) { last ->
+            show()
+            if (uris.size == 1 && last != null) openNotebook(last, null)
+        }.run(uris)
+    }
+
+    /** A PDF sent or opened from another app. */
+    private fun receive(intent: Intent): Boolean {
+        @Suppress("DEPRECATION")
+        val uris = when (intent.action) {
+            Intent.ACTION_VIEW -> listOfNotNull(intent.data)
+            Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+            Intent.ACTION_SEND_MULTIPLE ->
+                intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+            else -> emptyList()
+        // Only content another app has granted, never a path into our own files.
+        }.filter { it.scheme == "content" }
+        // Not again if the system recreates the screen.
+        intent.action = null
+        import(uris)
+        return uris.isNotEmpty()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        receive(intent)
     }
 
     // Moving about

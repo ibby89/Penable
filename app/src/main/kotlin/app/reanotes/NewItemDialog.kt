@@ -23,6 +23,7 @@ import app.reanotes.core.Paper
 class NewItemDialog(
     private val activity: Activity,
     private val parent: Long,
+    private val importPdf: () -> Unit,
     private val created: (Long, Boolean) -> Unit,
 ) : Dialog(activity, R.style.AppSheet) {
     private val prefs = activity.getSharedPreferences("library", Activity.MODE_PRIVATE)
@@ -71,7 +72,7 @@ class NewItemDialog(
             isFocusable = true
             setOnClickListener {
                 pick()
-                fill()
+                if (isShowing) fill()
             }
         }
 
@@ -87,6 +88,11 @@ class NewItemDialog(
         body.addView(row(listOf(
             chip(R.string.notebook, !folder) { folder = false },
             chip(R.string.folder, folder) { folder = true },
+            // Goes straight to the file picker.
+            chip(R.string.import_pdf, false) {
+                dismiss()
+                importPdf()
+            },
         )))
         body.addView(label(R.string.name))
         body.addView(name, -1, activity.dp(52))

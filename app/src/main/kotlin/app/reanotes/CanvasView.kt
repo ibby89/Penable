@@ -77,6 +77,7 @@ class CanvasView(
     private var waiting: Pair<Long, () -> Unit>? = null
 
     private val page = PageView(context)
+    private val pdf = PdfLayer { page.invalidate() }
     private val cache = StrokeCache(::layers) { page.invalidate() }
     private val wet = InProgressStrokesView(context)
     private val predictor = MotionEventPredictor.newInstance(this)
@@ -220,6 +221,20 @@ class CanvasView(
             val started = SystemClock.uptimeMillis()
             Store.load(sheet.page.id) { items -> loaded(sheet.page.id, items, started) }
         }
+        pdf.keep(
+            sheets.subList(maxOf(0, first - 1), minOf(sheets.size, last + 2)).mapNotNullTo(HashSet()) { it.page.pdf },
+            (viewport.pageWidth * minOf(viewport.scale, width / viewport.pageWidth)).toInt(),
+        )
+        pdf.sharpen(
+            sheets.subList(first, last + 1).mapNotNull { sheet ->
+                val ref = sheet.page.pdf ?: return@mapNotNull null
+                val part = RectF(seen)
+                if (!part.intersect(sheet.area)) return@mapNotNull null
+                part.offset(-sheet.area.left, -sheet.area.top)
+                ref to part
+            },
+            viewport.scale,
+        )
         val middle = seen.centerY()
         val now = sheets.indexOfLast { it.area.top - GAP / 2 <= middle }.coerceAtLeast(0)
         if (now != current) {
@@ -653,6 +668,7 @@ class CanvasView(
                 canvas.translate(sheet.area.left, sheet.area.top)
                 canvas.clipRect(0f, 0f, sheet.area.width(), sheet.area.height())
                 paper.draw(canvas, sheet.page)
+                sheet.page.pdf?.let { pdf.draw(canvas, it) }
                 canvas.restore()
             }
             canvas.save()

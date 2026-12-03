@@ -182,7 +182,7 @@ class EditorActivity : Activity() {
         val index = canvas.indexOf(page.id)
         PopupMenu(this, anchor).apply {
             menu.add(R.string.add_page_after).setOnMenuItemClickListener { addPage(index); true }
-            menu.add(R.string.change_paper).setOnMenuItemClickListener {
+            if (page.pdf == null) menu.add(R.string.change_paper).setOnMenuItemClickListener {
                 choosePaper(this@EditorActivity, page.paper) { paper ->
                     Store.change({ setPaper(notebook, page.id, paper) }) { refreshPages(page.id) }
                 }

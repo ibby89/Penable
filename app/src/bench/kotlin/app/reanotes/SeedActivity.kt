@@ -54,6 +54,18 @@ class SeedActivity : Activity() {
             close()
         }
         getSharedPreferences("library", MODE_PRIVATE).edit().putLong("open", book.id).commit()
+        // `--es pdf name` imports a file pushed to the app's external files folder and opens it.
+        intent.getStringExtra("pdf")?.let { name ->
+            val source = java.io.File(getExternalFilesDir(null), name)
+            val password = intent.getStringExtra("password")
+            val doc = library.newDocument()
+            source.copyTo(library.pdfFile(doc))
+            val sizes = Pdf.load(library.pdfFile(doc), password).use { r ->
+                (0 until r.pageCount).map { i -> r.openPage(i).use { it.width.toFloat() to it.height.toFloat() } }
+            }
+            val imported = library.createPdfNotebook(ROOT, name.removeSuffix(".pdf"), doc, sizes, password)
+            getSharedPreferences("library", MODE_PRIVATE).edit().putLong("open", imported.id).commit()
+        }
         finish()
     }
 
