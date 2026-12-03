@@ -152,7 +152,7 @@ class CanvasView(
     }
 
     private fun layers() = sheets.mapNotNull { s ->
-        s.items?.let { Layer(s.area, it.values.toList(), s.texts.values.toList()) }
+        s.items?.let { Layer(s.area, it.values.toList(), s.texts.values.toList(), s.page.pdf != null) }
     }
 
     fun newId() = nextId++

@@ -96,7 +96,8 @@ fun paintPage(canvas: Canvas, texts: List<TextItem>, items: List<Item>) {
 
 /** One page's ink and where the page sits in the column of pages. */
 /** Text lies under the ink, so typed notes can be written over. */
-class Layer(val area: RectF, val items: List<Item>, val texts: List<TextItem> = emptyList())
+/** [printed] is a PDF page: highlighting there has to blend with print below the tiles. */
+class Layer(val area: RectF, val items: List<Item>, val texts: List<TextItem> = emptyList(), val printed: Boolean = false)
 
 /**
  * Finished ink painted once into tiles covering a little more than the view.
@@ -112,7 +113,9 @@ class StrokeCache(private val snapshot: () -> List<Layer>, private val onReady: 
 
         /**
          * Highlighting, kept apart so that it can be blended into the paper or
-         * PDF below the tiles. Made only for tiles that have some.
+         * PDF below the tiles. It is opaque, white where nothing is marked, so
+         * that plain modulation blends it: far cheaper for the graphics chip
+         * than a multiply mode, at half the memory. Made only where needed.
          */
         var under: Bitmap? = null
         var underCanvas: Canvas? = null
@@ -134,7 +137,7 @@ class StrokeCache(private val snapshot: () -> List<Layer>, private val onReady: 
     private val ui = Handler(Looper.getMainLooper())
     // No anti-aliasing: neighbouring tiles must meet exactly when scaled.
     private val tilePaint = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val underPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply { blendMode = BlendMode.MULTIPLY }
+    private val underPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply { blendMode = BlendMode.MODULATE }
 
     private var front: Frame? = null
     private val spare = ArrayDeque<Frame>()
@@ -236,6 +239,7 @@ class StrokeCache(private val snapshot: () -> List<Layer>, private val onReady: 
                 layer.area,
                 layer.items.filter { RectF.intersects(it.bounds, local) },
                 layer.texts.filter { RectF.intersects(it.bounds, local) },
+                layer.printed,
             )
         }
 
@@ -253,22 +257,22 @@ class StrokeCache(private val snapshot: () -> List<Layer>, private val onReady: 
                 val local = RectF(tileRegion).apply { offset(-layer.area.left, -layer.area.top) }
                 val hit = layer.items.filter { RectF.intersects(it.bounds, local) }
                 val texts = layer.texts.filter { RectF.intersects(it.bounds, local) }
-                if (hit.isEmpty() && texts.isEmpty()) null else Layer(layer.area, hit, texts)
+                if (hit.isEmpty() && texts.isEmpty()) null else Layer(layer.area, hit, texts, layer.printed)
             }
             matrix.set(frame.pageToFrame)
             matrix.postTranslate(-tile.left.toFloat(), -tile.top.toFloat())
             clip.offset(-tile.left, -tile.top)
 
-            val behind = inTile.any { layer -> layer.items.any { it.data.tool.behind } }
+            val behind = inTile.any { layer -> layer.printed && layer.items.any { it.data.tool.behind } }
             if (behind && tile.under == null) {
-                val bitmap = Bitmap.createBitmap(TILE, TILE, Bitmap.Config.ARGB_8888)
+                val bitmap = Bitmap.createBitmap(TILE, TILE, Bitmap.Config.RGB_565)
                 tile.under = bitmap
                 tile.underCanvas = Canvas(bitmap)
             }
             // Leaving an untouched blank tile alone spares re-uploading it.
             if (behind || !tile.underBlank) {
-                paint(tile.underCanvas!!, clip, matrix, inTile) { canvas, layer ->
-                    paintHighlights(canvas, layer.items, highlight)
+                paint(tile.underCanvas!!, Color.WHITE, clip, matrix, inTile) { canvas, layer ->
+                    if (layer.printed) paintHighlights(canvas, layer.items, highlight)
                 }
                 if (behind) tile.underBlank = false
                 else if (area == null) tile.underBlank = true
@@ -276,18 +280,20 @@ class StrokeCache(private val snapshot: () -> List<Layer>, private val onReady: 
             if (inTile.isEmpty() && tile.blank) continue
             if (inTile.isNotEmpty()) tile.blank = false
             else if (area == null) tile.blank = true
-            paint(tile.canvas, clip, matrix, inTile) { canvas, layer ->
+            paint(tile.canvas, Color.TRANSPARENT, clip, matrix, inTile) { canvas, layer ->
+                // On paper the highlighting can simply be painted first.
+                if (!layer.printed) paintHighlights(canvas, layer.items, highlight)
                 paintFront(canvas, layer.texts, layer.items, ink, highlight)
             }
         }
     }
 
     private inline fun paint(
-        canvas: Canvas, clip: Rect, matrix: Matrix, layers: List<Layer>, draw: (Canvas, Layer) -> Unit,
+        canvas: Canvas, empty: Int, clip: Rect, matrix: Matrix, layers: List<Layer>, draw: (Canvas, Layer) -> Unit,
     ) {
         canvas.save()
         canvas.clipRect(clip)
-        canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+        canvas.drawColor(empty, PorterDuff.Mode.SRC)
         canvas.setMatrix(matrix)
         for (layer in layers) {
             canvas.save()
