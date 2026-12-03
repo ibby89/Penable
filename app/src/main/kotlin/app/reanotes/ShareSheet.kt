@@ -9,6 +9,7 @@ import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import android.view.View
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -35,7 +36,7 @@ class ShareSheet(private val activity: Activity, private val saveRequest: Int) {
             choices.forEachIndexed { i, (label, usable) ->
                 group.addView(
                     RadioButton(activity).apply {
-                        id = i + 1
+                        id = View.generateViewId()
                         setText(label)
                         textSize = 16f
                         isEnabled = usable
@@ -43,7 +44,7 @@ class ShareSheet(private val activity: Activity, private val saveRequest: Int) {
                     },
                 )
             }
-            group.check(1)
+            group.check(group.getChildAt(0).id)
             content.addView(group)
             return group
         }
@@ -53,12 +54,13 @@ class ShareSheet(private val activity: Activity, private val saveRequest: Int) {
             R.string.pages_marked to all.any { it.second.bookmark != null },
         )
         fun start(save: Boolean) {
-            val pages = when (range.checkedRadioButtonId) {
-                2 -> all.filter { it.second.id == current }
-                3 -> all.filter { it.second.bookmark != null }
+            fun chosen(group: RadioGroup) = group.indexOfChild(group.findViewById(group.checkedRadioButtonId))
+            val pages = when (chosen(range)) {
+                1 -> all.filter { it.second.id == current }
+                2 -> all.filter { it.second.bookmark != null }
                 else -> all
             }
-            if (pages.isNotEmpty()) build(book.name, pages, format.checkedRadioButtonId == 1, save)
+            if (pages.isNotEmpty()) build(book.name, pages, chosen(format) == 0, save)
         }
         AlertDialog.Builder(activity)
             .setTitle(R.string.share_pdf)
