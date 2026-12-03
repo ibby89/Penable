@@ -29,3 +29,15 @@ double taps still work.
 
 With the Text tool, one finger tap on empty page starts a new box, so double tap does
 not zoom there.
+
+## Scrolling
+
+A finger flick coasts, with Android's own deceleration. A touch that stops a moving page
+does nothing else: no tap, no selection. The pencil touching down stops it too. Scrolling
+should feel as good as in the best apps on the device.
+
+## Selecting several items
+
+The same for notebooks, pages and any list added later: long press starts selecting,
+taps then add and remove, **Select all** takes everything shown, and dragging a selected
+item moves the whole selection. Back or the close button ends it.
