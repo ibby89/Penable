@@ -12,10 +12,11 @@ Current placement:
 
 - **Global:** pencil swipe action (stroke size by default; colour, tool or off),
   pressure sensitivity, hover preview, draw and hold for shapes, scribble to erase,
-  paper for new notebooks, text for new boxes, what to do with large files,
+  paper for new notebooks, font and size for new text boxes (each can follow the last
+  used), what to do with large files and pictures,
   interface language, about and licences.
 - **Page / notebook:** add page, change paper, rename, share.
-- **Tool:** thickness, colour, eraser mode, lasso filter and shape, shape type.
+- **Tool:** thickness, colour, eraser mode, lasso filter and shape, shape type, dashed and filled.
 
 Rules:
 

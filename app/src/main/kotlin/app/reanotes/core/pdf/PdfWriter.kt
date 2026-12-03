@@ -232,6 +232,14 @@ class PdfWriter(private val out: OutputStream, private val bookmarks: String = "
                 out.write(line)
             }
         }
+        picturePage(width, height, columns, rows, "FlateDecode", data.toByteArray())
+    }
+
+    /** The same for a three-colour JPEG, which goes in as it is. */
+    fun writeJpeg(width: Float, height: Float, columns: Int, rows: Int, jpeg: ByteArray) =
+        picturePage(width, height, columns, rows, "DCTDecode", jpeg)
+
+    private fun picturePage(width: Float, height: Float, columns: Int, rows: Int, filter: String, data: ByteArray) {
         emit("%PDF-1.7\n")
         val catalog = reserve()
         val tree = reserve()
@@ -239,9 +247,9 @@ class PdfWriter(private val out: OutputStream, private val bookmarks: String = "
             Stream(
                 mapOf(
                     "Type" to Name("XObject"), "Subtype" to Name("Image"), "Width" to columns, "Height" to rows,
-                    "ColorSpace" to Name("DeviceRGB"), "BitsPerComponent" to 8, "Filter" to Name("FlateDecode"),
+                    "ColorSpace" to Name("DeviceRGB"), "BitsPerComponent" to 8, "Filter" to Name(filter),
                 ),
-                data.toByteArray(),
+                data,
             ),
         )
         val w = num(width.toDouble())

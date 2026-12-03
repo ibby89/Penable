@@ -44,7 +44,7 @@ object Thumbs {
                 canvas.scale(scale, scale)
                 PaperDrawing().draw(canvas, page)
             }
-            paintPage(canvas, content.texts.map(::TextItem), content.strokes.map { it.toItem() })
+            paintPage(canvas, content.texts.map { TextItem(it) }, content.strokes.map { it.toItem() })
             ui.post {
                 cache.put(key, bitmap)
                 if (view.tag == key) view.setImageBitmap(bitmap)

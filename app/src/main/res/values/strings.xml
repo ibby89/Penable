@@ -214,7 +214,7 @@
     <string name="text_font">Text box font</string>
     <string name="text_size">Text box size</string>
     <string name="files">Files</string>
-    <string name="large_files">Large PDFs</string>
+    <string name="large_files">Large PDFs and pictures</string>
     <string name="large_files_hint">When importing</string>
     <string name="ask_each_time">Ask each time</string>
     <string name="keep_original_choice">Keep original</string>
@@ -227,4 +227,18 @@
     <string name="about">About</string>
     <string name="licence">Free software under the MPL 2.0</string>
     <string name="licence_text">ReaNotes is free software. You may use, study, share and change it under the Mozilla Public License, version 2.0: https://mozilla.org/MPL/2.0/</string>
+    <string name="insert_picture">Insert picture</string>
+    <string name="from_photos">Photos</string>
+    <string name="from_camera">Camera</string>
+    <string name="from_files">Files</string>
+    <string name="picture_failed">That picture could not be added</string>
+    <string name="picture_size">Large picture</string>
+    <string name="remember_choice">Remember my choice</string>
+    <string name="insert">Insert</string>
+    <string name="pictures">Pictures</string>
+    <string name="crop">Crop</string>
+    <string name="rotate">Rotate</string>
+    <string name="to_front">To front</string>
+    <string name="to_back">To back</string>
+    <string name="done">Done</string>
 </resources>

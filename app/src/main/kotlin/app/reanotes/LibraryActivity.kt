@@ -669,7 +669,7 @@ class LibraryActivity : Activity() {
             .setNeutralButton(R.string.delete_forever) { _, _ ->
                 AlertDialog.Builder(this)
                     .setMessage(R.string.delete_forever_confirm)
-                    .setPositiveButton(R.string.delete_forever) { _, _ -> done { destroy(entry.id) } }
+                    .setPositiveButton(R.string.delete_forever) { _, _ -> done { destroy(entry.id, clipboardPictures()) } }
                     .setNegativeButton(R.string.cancel, null)
                     .show()
             }

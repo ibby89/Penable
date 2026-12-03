@@ -9,6 +9,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PointF
+import android.net.Uri
 import android.graphics.RectF
 import android.os.SystemClock
 import android.util.Log
@@ -25,6 +27,7 @@ import androidx.ink.strokes.Stroke
 import androidx.input.motionprediction.MotionEventPredictor
 import app.reanotes.core.Edit
 import app.reanotes.core.Page
+import app.reanotes.core.Picture
 import app.reanotes.core.TextBox
 import app.reanotes.core.textOrder
 import app.reanotes.core.StrokeData
@@ -351,6 +354,44 @@ class CanvasView(
 
     /** True while a stroke or erase is under way; undo must wait. */
     val busy get() = penPointer != -1 || lasso.busy
+
+    var onPasteImage: (Uri, PointF) -> Unit
+        get() = lasso.onPasteImage
+        set(value) { lasso.onPasteImage = value }
+
+    /** Where a picture would go: [at] in the view, or the middle of what can be seen. */
+    private fun target(at: PointF?): Pair<Sheet, PointF>? {
+        val p = floatArrayOf(at?.x ?: (width / 2f), at?.y ?: (height / 2f)).also { viewToPage.mapPoints(it) }
+        val sheet = sheets.firstOrNull { it.area.contains(p[0], p[1]) && it.items != null }
+            ?: sheets.getOrNull(current)?.takeIf { it.items != null } ?: return null
+        return sheet to PointF(
+            (p[0] - sheet.area.left).coerceIn(0f, sheet.area.width()),
+            (p[1] - sheet.area.top).coerceIn(0f, sheet.area.height()),
+        )
+    }
+
+    /** How wide a new picture starts, in points. */
+    fun pictureWidth() = viewport.pageWidth * 0.6f
+
+    /** Puts [picture] on the page and selects it. */
+    fun insertPicture(picture: Picture, at: PointF? = null) {
+        val (sheet, middle) = target(at) ?: return
+        text.finish()
+        // Narrower for a tall one, so that all of it is on the page.
+        val width = minOf(pictureWidth(), sheet.area.width(), sheet.area.height() * 0.8f / picture.shape)
+        val height = width * picture.shape
+        val id = newId()
+        val box = TextBox(
+            id, id,
+            (middle.x - width / 2).coerceIn(0f, maxOf(0f, sheet.area.width() - width)),
+            (middle.y - height / 2).coerceIn(0f, maxOf(0f, sheet.area.height() - height)),
+            width, "", picture = picture,
+        )
+        val edit = Edit(emptyList(), emptyList(), sheet.page.id, listOf(box))
+        apply(edit)
+        onEdit(edit)
+        lasso.select(sheet, id)
+    }
 
     /** Puts away anything selected: the tool changed, or history is about to. */
     fun deselect() = lasso.clear()

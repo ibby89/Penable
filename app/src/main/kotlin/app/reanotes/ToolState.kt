@@ -83,6 +83,7 @@ class ToolState(private val prefs: SharedPreferences) {
     var lassoInk by flag("lasso.ink", true)
     var lassoHighlighter by flag("lasso.highlighter", true)
     var lassoText by flag("lasso.text", true)
+    var lassoPictures by flag("lasso.pictures", true)
     var lassoRectangle by flag("lasso.rectangle", false)
     private fun flag(key: String, default: Boolean) = object : ReadWriteProperty<Any?, Boolean> {
         override fun getValue(thisRef: Any?, property: KProperty<*>) = prefs.getBoolean(key, default)

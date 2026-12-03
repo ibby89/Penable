@@ -8,6 +8,9 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Rect
+import android.graphics.Bitmap
+import app.reanotes.core.Picture
 import android.graphics.Typeface
 import android.graphics.fonts.Font as FontFile
 import android.graphics.fonts.FontFamily
@@ -206,7 +209,10 @@ fun alignmentOf(box: TextBox) = when (box.align) {
 fun innerWidth(box: TextBox) = maxOf(1, (box.width * UNITS).toInt() - 2 * PAD_X)
 
 /** A text box laid out and ready to paint, in page coordinates. */
-class TextItem(val box: TextBox) {
+/** [pixels] stands in for a picture's screen-sized pixels, for export. */
+class TextItem(val box: TextBox, pixels: Bitmap? = null) {
+    // Decoded here, off the UI thread when a page loads.
+    private val bitmap = box.picture?.let { pixels ?: Pictures.bitmap(it.file) }
     private val text = styled(box)
     private val layout: StaticLayout = StaticLayout.Builder
         .obtain(text, 0, text.length, textPaint(box), innerWidth(box))
@@ -217,7 +223,10 @@ class TextItem(val box: TextBox) {
         .setBreakStrategy(LineBreaker.BREAK_STRATEGY_SIMPLE)
         .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
         .build()
-    val bounds = RectF(box.x, box.y, box.x + box.width, box.y + (layout.height + 2 * PAD_Y) / UNITS)
+    val bounds = RectF(
+        box.x, box.y, box.x + box.width,
+        box.y + (box.picture?.let { box.width * it.shape } ?: ((layout.height + 2 * PAD_Y) / UNITS)),
+    )
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = box.background }
 
     /** The paragraph whose tick box is at page position (x, y), if any. */
@@ -259,6 +268,17 @@ class TextItem(val box: TextBox) {
     /** [onBackground] paints what belongs between a box's colour and its words. */
     @Synchronized
     fun draw(canvas: Canvas, onBackground: ((Canvas) -> Unit)? = null) {
+        box.picture?.let {
+            drawPicture(canvas, it)
+            // Highlighting goes over a picture, as ink does.
+            if (onBackground != null) {
+                canvas.save()
+                canvas.clipRect(bounds)
+                onBackground(canvas)
+                canvas.restore()
+            }
+            return
+        }
         if (box.background != 0) {
             canvas.drawRoundRect(bounds, 4f, 4f, fill)
             if (onBackground != null) {
@@ -273,6 +293,27 @@ class TextItem(val box: TextBox) {
         canvas.scale(1 / UNITS, 1 / UNITS)
         canvas.translate(PAD_X.toFloat(), PAD_Y.toFloat())
         layout.draw(canvas)
+        canvas.restore()
+    }
+
+    private fun drawPicture(canvas: Canvas, picture: Picture) {
+        val pixels = bitmap
+        if (pixels == null) {
+            // A missing picture is shown as the space it took.
+            canvas.drawRect(bounds, Paint().apply { color = 0xFFD5DADD.toInt() })
+            return
+        }
+        val source = Rect(
+            (picture.left * pixels.width).toInt(), (picture.top * pixels.height).toInt(),
+            (picture.right * pixels.width).toInt(), (picture.bottom * pixels.height).toInt(),
+        )
+        val sideways = picture.turn % 2 == 1
+        val w = if (sideways) bounds.height() else bounds.width()
+        val h = if (sideways) bounds.width() else bounds.height()
+        canvas.save()
+        canvas.translate(bounds.centerX(), bounds.centerY())
+        canvas.rotate(picture.turn * 90f)
+        canvas.drawBitmap(pixels, source, RectF(-w / 2, -h / 2, w / 2, h / 2), Paint(Paint.FILTER_BITMAP_FLAG))
         canvas.restore()
     }
 }

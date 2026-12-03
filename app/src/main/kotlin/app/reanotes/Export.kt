@@ -6,12 +6,14 @@ package app.reanotes
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import app.reanotes.core.Page
 import app.reanotes.core.StrokeData
 import app.reanotes.core.Tool
+import app.reanotes.core.TextBox
 import app.reanotes.core.pdf.Annot
 import app.reanotes.core.pdf.OutPage
 import app.reanotes.core.pdf.PdfFile
@@ -36,20 +38,23 @@ class Export(private val context: Context, private val progress: (Int, Int) -> U
             PaperDrawing().draw(canvas, blank[i])
         }
         // The look of every typed box, a page each.
-        val boxes = contents.flatMap { it.texts }.map(::TextItem)
+        val all = contents.flatMap { it.texts }
+        val boxes = all.map { TextItem(it) }
+        val typed = boxes.filter { it.box.picture == null }
         val under = contents.flatMap { page ->
             val highlights = page.strokes.filter { it.tool.behind }.map { it.toItem() }
             page.texts.map { highlights }
         }
-        val looks = if (boxes.isEmpty()) null else drawn(boxes.map { it.bounds.width() to it.bounds.height() }) { i, canvas ->
-            canvas.translate(-boxes[i].box.x, -boxes[i].box.y)
-            boxes[i].draw(canvas) { c ->
-                val paint = highlightPaint()
-                for (item in under[i]) {
-                    paint.color = item.data.color
-                    c.drawPath(item.path, paint)
-                }
-            }
+        // Typed boxes are drawn together as shapes and text; each picture is written
+        // by us, because Android's PDF writer makes pictures its engine miscolours.
+        val styled = if (typed.isEmpty()) null else drawn(typed.map { it.bounds.width() to it.bounds.height() }) { i, canvas ->
+            val item = typed[i]
+            canvas.translate(-item.box.x, -item.box.y)
+            item.draw(canvas) { c -> highlight(c, under[boxes.indexOf(item)]) }
+        }
+        val looks = boxes.mapIndexed { i, item ->
+            if (item.box.picture == null) styled!! to typed.indexOf(item)
+            else pictureLook(item.box, under[i], File(to.parentFile, "look$i.pdf")) to 0
         }
         var nextBlank = 0
         var nextBox = 0
@@ -61,8 +66,9 @@ class Export(private val context: Context, private val progress: (Int, Int) -> U
             behind.forEach { marks += annotation(it) }
             for (box in contents[i].texts) {
                 val look = boxes[nextBox].bounds
+                val (file, number) = looks[nextBox++]
                 marks += Annot.Box(
-                    looks!!, nextBox++, look.left, look.top,
+                    file, number, look.left, look.top,
                     look.left + ceil(look.width()), look.top + ceil(look.height()), box.text,
                 )
             }
@@ -74,6 +80,46 @@ class Export(private val context: Context, private val progress: (Int, Int) -> U
             OutPage(source, ref?.index ?: nextBlank++, marks, bookmark(number, page))
         }
         write(out, to)
+        boxes.indices.forEach { File(to.parentFile, "look$it.pdf").delete() }
+    }
+
+    private fun highlight(canvas: Canvas, items: List<Item>) {
+        val paint = highlightPaint()
+        for (item in items) {
+            paint.color = item.data.color
+            canvas.drawPath(item.path, paint)
+        }
+    }
+
+    /**
+     * What a picture box shows, cropped and turned, with the highlighting over it.
+     * Only pixels go in: nothing the camera recorded, such as the place, is shared.
+     */
+    private fun pictureLook(box: TextBox, highlights: List<Item>, to: File): PdfFile {
+        val picture = checkNotNull(box.picture)
+        val full = Pictures.decode(Store.library.imageFile(picture.file), MAX_PIXELS.toInt() * 4 / 3)
+        val item = TextItem(box, full)
+        // As many pixels as the part shown has.
+        val across = if (picture.turn % 2 == 0) full.width * (picture.right - picture.left)
+        else full.height * (picture.bottom - picture.top)
+        val scale = minOf(across / item.bounds.width(), MAX_PIXELS / maxOf(item.bounds.width(), item.bounds.height()))
+        val bitmap = Bitmap.createBitmap(
+            maxOf(1, (item.bounds.width() * scale).roundToInt()),
+            maxOf(1, (item.bounds.height() * scale).roundToInt()), Bitmap.Config.ARGB_8888,
+        )
+        val canvas = Canvas(bitmap)
+        // See-through parts become white.
+        canvas.drawColor(Color.WHITE)
+        canvas.scale(bitmap.width / item.bounds.width(), bitmap.height / item.bounds.height())
+        canvas.translate(-box.x, -box.y)
+        item.draw(canvas) { highlight(it, highlights) }
+        val jpeg = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+        to.outputStream().use {
+            PdfWriter(it).writeJpeg(item.bounds.width(), item.bounds.height(), bitmap.width, bitmap.height, jpeg)
+        }
+        bitmap.recycle()
+        full.recycle()
+        return PdfFile.open(to)
     }
 
     /** Every page as one picture: looks the same everywhere, nothing can be picked out. */
@@ -91,7 +137,7 @@ class Export(private val context: Context, private val progress: (Int, Int) -> U
             val canvas = Canvas(bitmap)
             canvas.scale(scale, scale)
             if (ref == null) PaperDrawing().draw(canvas, page)
-            paintPage(canvas, content.texts.map(::TextItem), content.strokes.map { it.toItem() })
+            paintPage(canvas, content.texts.map { TextItem(it) }, content.strokes.map { it.toItem() })
             // Written here and not by Android's PDF writer, whose pictures its own
             // PDF engine draws in the wrong colours.
             val single = File(scratch, "$i.pdf")

@@ -25,6 +25,17 @@ To be revisited once the main milestones are done, unless marked otherwise.
 - Files over 100 MB are untested.
 - Pen lift on a 3,000-stroke page is about 9 ms at the 90th percentile (budget 8.3 ms).
 
+- A lasso selection holding text or pictures cannot be turned freely (pictures turn in
+  quarter turns), and cannot be dragged to another page: cut and paste it.
+- Pictures are shown at up to 2048 pixels a side, so very large originals look soft
+  when zoomed far in.
+- See-through parts of a picture become white in a selectable-text PDF.
+- The lasso's long-press menu has Paste only; pictures are added from the toolbar.
+- After pictures are deleted, the next start reads every page once to remove unused
+  files; not yet timed on a large library.
+- Not yet tested by hand: photo picker, camera, file picker, drag and drop, hover
+  preview and the pencil swipe choices.
+
 ## To confirm
 
 - Final app name, OPPO SDK, Arabic wording of the interface.

@@ -25,7 +25,7 @@ class ShareProvider : ContentProvider() {
         return file
     }
 
-    override fun getType(uri: Uri) = "application/pdf"
+    override fun getType(uri: Uri) = if (uri.lastPathSegment == CAPTURE) "image/jpeg" else "application/pdf"
 
     override fun query(uri: Uri, projection: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor {
         val file = file(uri)
@@ -42,8 +42,9 @@ class ShareProvider : ContentProvider() {
     }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
-        if (mode != "r") throw FileNotFoundException()
-        return ParcelFileDescriptor.open(file(uri), ParcelFileDescriptor.MODE_READ_ONLY)
+        // Only the photo being taken may be written, and only by an app given leave to.
+        if (mode != "r" && uri.lastPathSegment != CAPTURE) throw FileNotFoundException()
+        return ParcelFileDescriptor.open(file(uri), ParcelFileDescriptor.parseMode(mode))
     }
 
     override fun insert(uri: Uri, values: ContentValues?) = null
@@ -51,6 +52,8 @@ class ShareProvider : ContentProvider() {
     override fun update(uri: Uri, values: ContentValues?, s: String?, a: Array<out String>?) = 0
 
     companion object {
+        const val CAPTURE = "capture.jpg"
+
         fun folder(context: Context) = File(context.cacheDir, "share")
 
         fun uri(context: Context, file: File): Uri =

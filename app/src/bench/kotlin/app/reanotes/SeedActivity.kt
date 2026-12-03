@@ -97,6 +97,32 @@ class SeedActivity : Activity() {
                 android.util.Log.i("Probe", "$q: ${Pdf.search(app.reanotes.core.PdfRef(doc, 0, 595f, 842f), q).rects.size}")
             }
         }
+        // `--es picture yes` adds a made-up picture: coloured quarters on a large canvas.
+        if (intent.hasExtra("picture")) {
+            Store.open(this)
+            val bitmap = android.graphics.Bitmap.createBitmap(4000, 3000, android.graphics.Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(bitmap)
+            val paint = android.graphics.Paint()
+            listOf(0xFFB3261E, 0xFF1E6B45, 0xFF1D4E89, 0xFFFFD60A).forEachIndexed { i, c ->
+                paint.color = c.toInt()
+                val x = (i % 2) * 2000f
+                val y = (i / 2) * 1500f
+                canvas.drawRect(x, y, x + 2000, y + 1500, paint)
+            }
+            val source = java.io.File(getExternalFilesDir(null), "made.jpg")
+            source.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }
+            val name = "made.jpg"
+            source.copyTo(Store.library.imageFile(name), true)
+            val id = getSharedPreferences("library", MODE_PRIVATE).getLong("open", 0)
+            val at = Library(filesDir).get(id)!!.pages[0].id
+            Journal(library.pageFile(at)).apply {
+                load()
+                append(Edit(emptyList(), emptyList(), addedText = listOf(
+                    TextBox(900_000, 900_000, 100f, 330f, 320f, "", picture = app.reanotes.core.Picture(name, 0.75f)),
+                )))
+                close()
+            }
+        }
         // `--es export selectable|flat` also writes the notebook to out.pdf there.
         intent.getStringExtra("export")?.let { mode ->
             Store.open(this)
@@ -112,6 +138,16 @@ class SeedActivity : Activity() {
                     .onSuccess { android.util.Log.i("ReaNotes", "exported in ${System.currentTimeMillis() - started} ms") }
                     .onFailure { android.util.Log.e("ReaNotes", "export failed", it) }
             }
+        }
+        // `--es import yes` runs the made picture through the real import, dialog and all.
+        if (intent.hasExtra("import")) {
+            Store.open(this)
+            val source = android.net.Uri.fromFile(java.io.File(getExternalFilesDir(null), "made.jpg"))
+            Pictures.import(this, source, 357f) {
+                android.util.Log.i("Probe", "imported ${it.file} ${it.aspect} ${Store.library.imageFile(it.file).length()}")
+                finish()
+            }
+            return
         }
         finish()
     }

@@ -106,7 +106,7 @@ class TextTool(private val canvas: CanvasView) {
     // Finding things.
 
     private fun boxAt(sheet: Sheet, x: Float, y: Float): TextItem? =
-        sheet.texts.values.lastOrNull { it.bounds.contains(x, y) }
+        sheet.texts.values.lastOrNull { it.box.picture == null && it.bounds.contains(x, y) }
 
     /** A page and a point on it, from a point in the view. */
     private fun locate(viewX: Float, viewY: Float): Triple<Sheet, Float, Float>? {

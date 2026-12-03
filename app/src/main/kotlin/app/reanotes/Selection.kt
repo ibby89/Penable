@@ -3,6 +3,8 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 package app.reanotes
 
+import android.content.ClipboardManager
+import android.net.Uri
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
@@ -40,6 +42,9 @@ private object Clipboard {
     var y = 0f
     val empty get() = strokes.isEmpty() && texts.isEmpty()
 }
+
+/** Pictures that are on the clipboard must not be swept away. */
+fun clipboardPictures(): Set<String> = Clipboard.texts.mapNotNullTo(HashSet()) { it.picture?.file }
 
 /**
  * The lasso: loop round ink and typed boxes, then move, resize, turn, recolour,
@@ -84,8 +89,22 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
         isClickable = true
     }
 
+    /** A picture copied in another app, to be put at a point in the view. */
+    var onPasteImage: (Uri, PointF) -> Unit = { _, _ -> }
+
+    private fun imageElsewhere(): Uri? {
+        val manager = context.getSystemService(ClipboardManager::class.java)
+        // Asking for the type first keeps the system's "pasted from" notice for real pastes.
+        if (manager.primaryClipDescription?.hasMimeType("image/*") != true) return null
+        return manager.primaryClip?.getItemAt(0)?.uri
+    }
+
+    private val hasSomethingToPaste: Boolean
+        get() = !Clipboard.empty || context.getSystemService(ClipboardManager::class.java)
+            .primaryClipDescription?.hasMimeType("image/*") == true
+
     private val longPress = Runnable {
-        if (drag != Drag.LOOP || moved || Clipboard.empty) return@Runnable
+        if (drag != Drag.LOOP || moved || !hasSomethingToPaste) return@Runnable
         drag = Drag.PASTE
         loop.clear()
         pasteAt = PointF(startX, startY)
@@ -210,7 +229,7 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
         val s = selected
         when {
             kind == Drag.LOOP -> {
-                if (!cancelled && moved) pick()
+                if (!cancelled && moved) pick() else if (!cancelled) tap(startX, startY)
                 loop.clear()
             }
             kind == Drag.PASTE -> {}
@@ -276,10 +295,30 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
             val wanted = if (it.data.tool.behind) tool.lassoHighlighter else tool.lassoInk
             wanted && it.data.lassoed(local)
         }
-        val texts = if (!tool.lassoText) emptyList() else sheet.texts.values.filter {
-            inside(local, it.bounds.centerX(), it.bounds.centerY())
+        val texts = sheet.texts.values.filter {
+            val wanted = if (it.box.picture != null) tool.lassoPictures else tool.lassoText
+            wanted && inside(local, it.bounds.centerX(), it.bounds.centerY())
         }
         if (strokes.isNotEmpty() || texts.isNotEmpty()) selected = Selected(sheet, strokes, texts)
+    }
+
+    /** A tap picks the picture under it. */
+    private fun tap(x: Float, y: Float) {
+        val p = floatArrayOf(x, y).also { canvas.viewToPage.mapPoints(it) }
+        val sheet = canvas.sheets.firstOrNull { it.area.contains(p[0], p[1]) && it.items != null } ?: return
+        val hit = sheet.texts.values.lastOrNull {
+            it.box.picture != null && it.bounds.contains(p[0] - sheet.area.left, p[1] - sheet.area.top)
+        } ?: return
+        selected = Selected(sheet, emptyList(), listOf(hit))
+    }
+
+    /** Selects one box already on a page, such as a picture just put there. */
+    fun select(sheet: Sheet, id: Long) {
+        val item = sheet.texts.values.firstOrNull { it.box.id == id } ?: return
+        clear()
+        selected = Selected(sheet, emptyList(), listOf(item))
+        layout()
+        canvas.redraw()
     }
 
     fun clear() {
@@ -323,6 +362,11 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
         val p = floatArrayOf(at.x, at.y).also { canvas.viewToPage.mapPoints(it) }
         val sheet = canvas.sheets.firstOrNull { it.area.contains(p[0], p[1]) } ?: return
         pasteAt = null
+        if (Clipboard.empty) {
+            imageElsewhere()?.let { onPasteImage(it, at) }
+            layout()
+            return
+        }
         add(
             sheet, Clipboard.strokes, Clipboard.texts,
             Affine.move(p[0] - sheet.area.left - Clipboard.x, p[1] - sheet.area.top - Clipboard.y),
@@ -342,6 +386,53 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
 
     private var choosingColour = false
 
+    /** The selection's only picture, if that is all it holds. */
+    private fun onePicture(s: Selected) =
+        s.texts.singleOrNull()?.takeIf { s.strokes.isEmpty() && it.box.picture != null }
+
+    /** A quarter turn about the middle. */
+    private fun rotate(s: Selected, item: TextItem) {
+        val picture = item.box.picture ?: return
+        val width = item.bounds.height()
+        val height = item.bounds.width()
+        val next = item.box.copy(
+            id = canvas.newId(), width = width,
+            x = item.bounds.centerX() - width / 2, y = item.bounds.centerY() - height / 2,
+            picture = picture.copy(turn = (picture.turn + 1) % 4),
+        )
+        replace(s, emptyList(), listOf(next))
+    }
+
+    /** What stays keeps its size on the page and its place. */
+    private fun crop(s: Selected, item: TextItem) {
+        val old = item.box.picture ?: return
+        cropPicture(context, old) { next ->
+            // The page may have changed while the crop was being chosen.
+            if (selected !== s) return@cropPicture
+            val before = old.shownCrop()
+            val after = next.shownCrop()
+            val full = item.bounds.width() / (before[2] - before[0])
+            val tall = item.bounds.height() / (before[3] - before[1])
+            replace(
+                s, emptyList(),
+                listOf(
+                    item.box.copy(
+                        id = canvas.newId(), picture = next, width = full * (after[2] - after[0]),
+                        x = item.box.x + full * (after[0] - before[0]),
+                        y = item.box.y + tall * (after[1] - before[1]),
+                    ),
+                ),
+            )
+        }
+    }
+
+    /** Among typed boxes and pictures; ink always stays above them all. */
+    private fun restack(s: Selected, item: TextItem, front: Boolean) {
+        val id = canvas.newId()
+        val order = if (front) id else (s.sheet.texts.values.minOf { it.box.order } - 1).coerceAtLeast(0)
+        replace(s, emptyList(), listOf(item.box.copy(id = id, order = order)))
+    }
+
     private fun fill() {
         bar.removeAllViews()
         val s = selected
@@ -357,9 +448,18 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
             }
             return
         }
+        val picture = s?.let(::onePicture)
         val actions: List<Pair<Int, () -> Unit>> = if (s == null) {
             listOf(R.string.paste to { pasteAt?.let(::paste) ?: Unit })
-        } else listOf(
+        } else if (picture != null) listOf(
+            R.string.crop to { crop(s, picture) },
+            R.string.rotate to { rotate(s, picture) },
+            R.string.to_front to { restack(s, picture, true) },
+            R.string.to_back to { restack(s, picture, false) },
+            R.string.copy to { copy(s); clear() },
+            R.string.duplicate to { add(s.sheet, emptyList(), listOf(picture.box), Affine.move(16f, 16f)) },
+            R.string.delete to { delete(s) },
+        ) else listOf(
             R.string.cut to { copy(s); delete(s) },
             R.string.copy to { copy(s); clear() },
             R.string.duplicate to {
@@ -375,7 +475,7 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
             bar.addView(
                 context.text(context.getString(label), 15f, if (label == R.string.delete) DANGER else INK).apply {
                     gravity = Gravity.CENTER
-                    minWidth = context.dp(56)
+                    minWidth = context.dp(48)
                     setPadding(context.dp(12), 0, context.dp(12), 0)
                     isClickable = true
                     isFocusable = true

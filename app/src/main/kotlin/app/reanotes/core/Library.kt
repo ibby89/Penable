@@ -85,6 +85,9 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
     private val previous = File(dir, "library.rnl.bak")
     private val pageDir = File(dir, "pages")
     private val pdfDir = File(dir, "pdf")
+    private val imageDir = File(dir, "images")
+    /** Present when a picture was taken off a page, so a file may now be unused. */
+    private val sweepWanted = File(dir, "images.sweep")
     /** Passwords of protected PDFs, kept in the app's private storage so they open again. */
     private val passwords = HashMap<Long, String>()
 
@@ -95,6 +98,7 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
     init {
         pageDir.mkdirs()
         pdfDir.mkdirs()
+        imageDir.mkdirs()
         if (!read(index) && !read(previous)) {
             isNew = !index.exists() && !previous.exists()
             // Never overwrite something we do not understand.
@@ -105,6 +109,32 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
     fun pageFile(pageId: Long) = File(pageDir, "$pageId.rnj")
 
     fun pdfFile(doc: Long) = File(pdfDir, "$doc.pdf")
+    fun imageFile(name: String) = File(imageDir, name)
+
+    fun wantSweep() {
+        sweepWanted.createNewFile()
+    }
+
+    /** Deletes pictures no page shows. [keep] names any still held elsewhere. */
+    @Synchronized fun sweepImages(keep: Set<String> = emptySet()) {
+        sweepWanted.delete()
+        val files = imageDir.listFiles().orEmpty()
+        if (files.isEmpty()) return
+        // A page that could not be read might show any of them.
+        if (pageDir.list().orEmpty().any { "unreadable" in it }) return
+        val used = HashSet(keep)
+        for (page in entries.values.flatMap { it.pages }) {
+            val file = pageFile(page.id)
+            if (!file.exists()) continue
+            val journal = Journal(file)
+            journal.load()
+            journal.texts.values.forEach { box -> box.picture?.let { used += it.file } }
+            journal.close()
+        }
+        if (pageDir.list().orEmpty().any { "unreadable" in it }) return
+        files.filter { it.name !in used }.forEach { it.delete() }
+    }
+
     /** A copy made only for showing a PDF, where one is needed. */
     fun viewFile(doc: Long) = File(pdfDir, "$doc.view.pdf")
 
@@ -194,7 +224,7 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
     }
 
     /** Removes an item and everything inside it for good. */
-    @Synchronized fun destroy(id: Long) {
+    @Synchronized fun destroy(id: Long, keep: Set<String> = emptySet()) {
         val gone = mutableListOf<Entry>()
         fun collect(e: Entry) {
             gone += e
@@ -215,11 +245,13 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
             viewFile(it).delete()
             if (passwords.remove(it) != null) save()
         }
+        sweepImages(keep)
     }
 
     @Synchronized fun purgeExpired() {
         val limit = clock() - KEEP_DELETED_MS
         entries.values.filter { it.deleted != 0L && it.deleted < limit }.map { it.id }.forEach { destroy(it) }
+        if (sweepWanted.exists()) sweepImages()
     }
 
     /** Copies a notebook or folder and everything in it. */

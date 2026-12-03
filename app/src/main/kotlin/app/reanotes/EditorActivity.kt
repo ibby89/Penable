@@ -8,6 +8,15 @@ import android.app.AlertDialog
 import android.widget.EditText
 import android.app.Activity
 import android.content.Intent
+import android.content.ClipData
+import android.content.ActivityNotFoundException
+import android.graphics.PointF
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import android.view.DragEvent
+import android.widget.Toast
+import java.io.File
 import android.text.TextUtils
 import android.widget.PopupMenu
 import android.content.res.ColorStateList
@@ -36,6 +45,8 @@ import java.util.Locale
 private const val PT_TO_MM = 25.4f / 72
 private const val PICK_PAGE = 1
 private const val SAVE_PDF = 2
+private const val PICK_IMAGE = 3
+private const val TAKE_PHOTO = 4
 
 class EditorActivity : Activity() {
     private lateinit var toolState: ToolState
@@ -76,12 +87,70 @@ class EditorActivity : Activity() {
         canvas.text.onState = { showTextState(it) }
         canvas.text.onStyle = { showStyle() }
         canvas.onPage = { showTitle(it) }
+        canvas.onPasteImage = { uri, at -> insert(uri, at) }
+        canvas.setOnDragListener { _, event -> dropped(event) }
         canvas.onAddPage = { addPage() }
         setContentView(buildScreen())
         refreshHistoryButtons()
         rebuildTools()
         canvas.setPages(book.pages.toList(), book.lastPage)
         getSharedPreferences("library", MODE_PRIVATE).edit().putLong("open", notebook).apply()
+    }
+
+    /** A picture dragged in from another app. */
+    private fun dropped(event: DragEvent): Boolean {
+        if (event.action == DragEvent.ACTION_DRAG_STARTED) return event.clipDescription?.hasMimeType("image/*") == true
+        if (event.action != DragEvent.ACTION_DROP) return true
+        val uri = event.clipData?.getItemAt(0)?.uri ?: return false
+        requestDragAndDropPermissions(event) ?: return false
+        insert(uri, PointF(event.x, event.y))
+        return true
+    }
+
+    private fun insert(uri: Uri, at: PointF? = null) {
+        Pictures.import(this, uri, canvas.pictureWidth()) { picture ->
+            if (isDestroyed) return@import
+            toolState.tool = Tool.LASSO
+            rebuildTools()
+            canvas.insertPicture(picture, at)
+        }
+    }
+
+    private fun captureFile() = File(ShareProvider.folder(this).apply { mkdirs() }, ShareProvider.CAPTURE)
+
+    private fun choosePicture(anchor: View) {
+        canvas.text.finish()
+        PopupMenu(this, anchor).apply {
+            menu.add(R.string.from_photos).setOnMenuItemClickListener {
+                val intent = if (Build.VERSION.SDK_INT >= 33) Intent(MediaStore.ACTION_PICK_IMAGES)
+                else Intent(Intent.ACTION_GET_CONTENT).setType("image/*")
+                start(intent, PICK_IMAGE)
+            }
+            menu.add(R.string.from_camera).setOnMenuItemClickListener {
+                // The camera app writes the photo here; no camera permission is needed.
+                captureFile().delete()
+                captureFile().createNewFile()
+                val to = ShareProvider.uri(this@EditorActivity, captureFile())
+                val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, to)
+                intent.clipData = ClipData.newRawUri(null, to)
+                intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                start(intent, TAKE_PHOTO)
+            }
+            menu.add(R.string.from_files).setOnMenuItemClickListener {
+                start(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PICK_IMAGE)
+            }
+            show()
+        }
+    }
+
+    private fun start(intent: Intent, request: Int): Boolean {
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, request)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.picture_failed, Toast.LENGTH_LONG).show()
+        }
+        return true
     }
 
     private var format: FormatBar? = null
@@ -199,9 +268,21 @@ class EditorActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode == SAVE_PDF) sharing.save(data?.data.takeIf { resultCode == RESULT_OK })
+        if (requestCode == PICK_IMAGE && resultCode == RESULT_OK) data?.data?.let(::whenReady)
+        if (requestCode == TAKE_PHOTO && resultCode == RESULT_OK && captureFile().length() > 0) {
+            whenReady(ShareProvider.uri(this, captureFile()))
+        }
         if (requestCode != PICK_PAGE) return
         val chosen = data?.getLongExtra(EXTRA_PAGE, 0)?.takeIf { it != 0L }
         refreshPages(chosen ?: canvas.currentPage?.id)
+    }
+
+    /** The screen may have been rebuilt while another app was in front. */
+    private fun whenReady(uri: Uri) {
+        canvas.post {
+            val page = canvas.currentPage
+            if (page == null) canvas.post { insert(uri) } else canvas.whenLoaded(page.id) { insert(uri) }
+        }
     }
 
     private fun showMenu(anchor: View) {
@@ -420,6 +501,7 @@ class EditorActivity : Activity() {
             toolButtons[tool] = view
             tools.addView(view, dp(44), dp(48))
         }
+        tools.addView(button(R.drawable.ic_image, R.string.insert_picture) { choosePicture(it) }, dp(44), dp(48))
         if (toolState.tool == Tool.HAND || toolState.tool == Tool.LASSO) return
         if (toolState.tool == Tool.TEXT) {
             tools.addView(separator())
@@ -517,6 +599,7 @@ class EditorActivity : Activity() {
                     toolState.lassoHighlighter = !toolState.lassoHighlighter
                 },
                 Triple(R.string.text_boxes, toolState.lassoText) { toolState.lassoText = !toolState.lassoText },
+                Triple(R.string.pictures, toolState.lassoPictures) { toolState.lassoPictures = !toolState.lassoPictures },
             ),
             listOf(
                 Triple(R.string.free_loop, !toolState.lassoRectangle) { toolState.lassoRectangle = false },

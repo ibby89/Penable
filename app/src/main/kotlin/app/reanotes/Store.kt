@@ -67,6 +67,7 @@ object Store {
 
     fun save(edit: Edit) {
         disk.execute {
+            if (edit.removedText.any { it.picture != null }) library.wantSweep()
             runCatching { journal(edit.page).append(edit) }.onFailure {
                 failed(it)
                 // A half-written record would hide everything after it: reload to cut it off.
@@ -82,7 +83,7 @@ object Store {
             val items = content?.let { c ->
                 PageItems(
                     c.strokes.parallelStream().map { it.toItem() }.collect(Collectors.toList()),
-                    c.texts.map(::TextItem),
+                    c.texts.map { TextItem(it) },
                 )
             }
             ui.post { done(items) }

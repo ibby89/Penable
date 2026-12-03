@@ -226,7 +226,7 @@
     <string name="text_font">خط مربع النص</string>
     <string name="text_size">حجم مربع النص</string>
     <string name="files">الملفات</string>
-    <string name="large_files">ملفات PDF الكبيرة</string>
+    <string name="large_files">ملفات PDF والصور الكبيرة</string>
     <string name="large_files_hint">عند الاستيراد</string>
     <string name="ask_each_time">اسأل كل مرة</string>
     <string name="keep_original_choice">أبقِ الأصل</string>
@@ -239,4 +239,18 @@
     <string name="about">حول التطبيق</string>
     <string name="licence">برنامج حر بموجب رخصة MPL 2.0</string>
     <string name="licence_text">ReaNotes برنامج حر. يمكنك استخدامه ودراسته ومشاركته وتعديله بموجب رخصة موزيلا العامة، الإصدار 2.0: https://mozilla.org/MPL/2.0/</string>
+    <string name="insert_picture">إدراج صورة</string>
+    <string name="from_photos">الصور</string>
+    <string name="from_camera">الكاميرا</string>
+    <string name="from_files">الملفات</string>
+    <string name="picture_failed">تعذّرت إضافة الصورة</string>
+    <string name="picture_size">صورة كبيرة</string>
+    <string name="remember_choice">تذكّر اختياري</string>
+    <string name="insert">إدراج</string>
+    <string name="pictures">الصور</string>
+    <string name="crop">قص الإطار</string>
+    <string name="rotate">تدوير</string>
+    <string name="to_front">إلى الأمام</string>
+    <string name="to_back">إلى الخلف</string>
+    <string name="done">تم</string>
 </resources>

@@ -44,6 +44,8 @@ data class TextBox(
     val background: Int = 0,
     val align: Align = Align.START,
     val rtl: Boolean = false,
+    /** A box with a picture shows it instead of words. */
+    val picture: Picture? = null,
 )
 
 val textOrder: Comparator<TextBox> = compareBy({ it.order }, { it.id })
@@ -160,6 +162,13 @@ fun encodeText(box: TextBox): ByteArray {
         val lists = box.lists.dropLastWhile { it == ListKind.NONE }
         writeVar(lists.size.toLong())
         lists.forEach { writeByte(it.ordinal) }
+        // Only pictures carry more, so text boxes are stored exactly as before.
+        box.picture?.let {
+            writeUTF(it.file)
+            writeFloat(it.aspect)
+            writeByte(it.turn)
+            for (v in floatArrayOf(it.left, it.top, it.right, it.bottom)) writeShort(Math.round(v * 65535))
+        }
     }
     val raw = plain.toByteArray()
     val packed = deflate(raw)
@@ -185,7 +194,16 @@ fun decodeText(id: Long, order: Long, bytes: ByteArray): TextBox {
         Span(start, end, mark, if (mark == Mark.COLOR) d.readInt() else 0)
     }
     val lists = List(d.count()) { ListKind.entries[d.readByte().toInt()] }
-    return TextBox(id, order, x, y, width, text, spans, lists, font, size, color, background, align, rtl)
+    val picture = if (d.available() == 0) null else {
+        val file = d.readUTF()
+        // A name, never a path.
+        if (file.any { it == '/' || it == '\\' } || file.startsWith(".")) throw IOException("bad picture name")
+        val aspect = d.readFloat()
+        val turn = d.readByte().toInt()
+        val crop = FloatArray(4) { d.readUnsignedShort() / 65535f }
+        Picture(file, aspect, turn, crop[0], crop[1], crop[2], crop[3])
+    }
+    return TextBox(id, order, x, y, width, text, spans, lists, font, size, color, background, align, rtl, picture)
 }
 
 /** A length or count, which can never exceed what is left to read. */
