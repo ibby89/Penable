@@ -64,7 +64,7 @@
    "y": 3066,
    "w": 755,
    "h": 1133,
-   "title": "8. Pencil settings"
+   "title": "8. Settings (all notes)"
   },
   "Arabic.dc.html": {
    "x": 1670,
@@ -72,6 +72,27 @@
    "w": 755,
    "h": 1133,
    "title": "9. Arabic"
+  },
+  "LibrarySettings.dc.html": {
+   "x": 0,
+   "y": 4899,
+   "w": 755,
+   "h": 1133,
+   "title": "10. Where Settings lives"
+  },
+  "NoteMenu.dc.html": {
+   "x": 835,
+   "y": 4899,
+   "w": 755,
+   "h": 1133,
+   "title": "11. Inside a note: menu"
+  },
+  "ToolOptions.dc.html": {
+   "x": 1670,
+   "y": 4899,
+   "w": 755,
+   "h": 1133,
+   "title": "12. Inside a note: the tool"
   }
  },
  "order": [
@@ -83,7 +104,10 @@
   "Picture.dc.html",
   "PictureSize.dc.html",
   "Pencil.dc.html",
-  "Arabic.dc.html"
+  "Arabic.dc.html",
+  "LibrarySettings.dc.html",
+  "NoteMenu.dc.html",
+  "ToolOptions.dc.html"
  ],
  "notes": {
   "a": {
@@ -132,7 +156,25 @@
    "x": 835,
    "y": 4259,
    "w": 360,
-   "text": "Q4: what should the pencil swipe do by default? Proposal: switch between the last two tools.\n\nQ5: double tap needs OPPO’s kit. Do you want to register for it now, so it can go into this milestone, or later?"
+   "text": "Applies to every note. Swipe can be Stroke size (default), Colour, Tool or Off. Double tap and squeeze come after all milestones, with OPPO’s kit."
+  },
+  "j": {
+   "x": 0,
+   "y": 6032,
+   "w": 360,
+   "text": "Rule: if it is about you, your pencil or the app, it is in Settings. Reached from the library, or from the bottom of a note’s menu."
+  },
+  "k": {
+   "x": 835,
+   "y": 6032,
+   "w": 360,
+   "text": "If it belongs to this page or notebook, it is in the note’s ⋮ menu and travels with the note."
+  },
+  "l": {
+   "x": 1670,
+   "y": 6032,
+   "w": 360,
+   "text": "What you are writing with now stays on the toolbar and tool pop-up, remembered per tool.\n\nQ: pressure moves from this pop-up to Settings, as it depends on your hand more than the pen. Agreed?"
   },
   "i": {
    "x": 1670,
