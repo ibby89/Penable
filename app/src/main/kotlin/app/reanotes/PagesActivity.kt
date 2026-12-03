@@ -184,7 +184,7 @@ class PagesActivity : Activity() {
         if (documents.isEmpty()) return
         kotlin.concurrent.thread {
             val found = documents.flatMap { doc ->
-                val entries = runCatching { PdfFile(Store.library.pdfFile(doc).readBytes()).contents() }
+                val entries = runCatching { PdfFile.open(Store.library.pdfFile(doc)).contents() }
                     .getOrElse { emptyList() }
                 entries.mapNotNull { entry ->
                     all.firstOrNull { it.pdf?.doc == doc && it.pdf.index == entry.page }?.let { entry to it.id }

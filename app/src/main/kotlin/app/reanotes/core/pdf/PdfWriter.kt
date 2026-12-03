@@ -208,6 +208,45 @@ class PdfWriter(private val out: OutputStream, private val bookmarks: String = "
             add(compressed(emptyMap(), content.toString()))
     }
 
+    /**
+     * A one page file holding a picture of [columns] by [rows] pixels filling it.
+     * [row] gives a row's red, green and blue bytes.
+     */
+    fun writePicture(width: Float, height: Float, columns: Int, rows: Int, row: (Int, ByteArray) -> Unit) {
+        val data = ByteArrayOutputStream()
+        val line = ByteArray(columns * 3)
+        DeflaterOutputStream(data).use { out ->
+            for (y in 0 until rows) {
+                row(y, line)
+                out.write(line)
+            }
+        }
+        emit("%PDF-1.7\n")
+        val catalog = reserve()
+        val tree = reserve()
+        val picture = add(
+            Stream(
+                mapOf(
+                    "Type" to Name("XObject"), "Subtype" to Name("Image"), "Width" to columns, "Height" to rows,
+                    "ColorSpace" to Name("DeviceRGB"), "BitsPerComponent" to 8, "Filter" to Name("FlateDecode"),
+                ),
+                data.toByteArray(),
+            ),
+        )
+        val w = num(width.toDouble())
+        val h = num(height.toDouble())
+        val content = add(compressed(emptyMap(), "q $w 0 0 $h 0 0 cm /P Do Q\n"))
+        val page = add(
+            mapOf(
+                "Type" to Name("Page"), "Parent" to tree, "MediaBox" to listOf(0, 0, width.toDouble(), height.toDouble()),
+                "Resources" to mapOf("XObject" to mapOf("P" to picture)), "Contents" to content,
+            ),
+        )
+        put(tree, mapOf("Type" to Name("Pages"), "Count" to 1, "Kids" to listOf(page)))
+        put(catalog, mapOf("Type" to Name("Catalog"), "Pages" to tree))
+        finish(catalog)
+    }
+
     fun write(pages: List<OutPage>) {
         require(pages.isNotEmpty())
         emit("%PDF-1.7\n%âãÏÓ\n")

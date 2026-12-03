@@ -6,7 +6,6 @@ package app.reanotes
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
@@ -70,7 +69,7 @@ class Export(private val context: Context, private val progress: (Int, Int) -> U
             front.forEach { marks += annotation(it) }
             val ref = page.pdf
             val source = if (ref == null) paper!! else sources.getOrPut(ref.doc) {
-                PdfFile(Store.library.pdfFile(ref.doc).readBytes())
+                PdfFile.open(Store.library.pdfFile(ref.doc))
             }
             OutPage(source, ref?.index ?: nextBlank++, marks, bookmark(number, page))
         }
@@ -79,6 +78,7 @@ class Export(private val context: Context, private val progress: (Int, Int) -> U
 
     /** Every page as one picture: looks the same everywhere, nothing can be picked out. */
     fun flattened(pages: List<Pair<Int, Page>>, to: File) {
+        val scratch = File(to.parentFile, "pages").apply { mkdirs() }
         val out = pages.mapIndexed { i, (number, page) ->
             progress(i + 1, pages.size)
             val content = read(page)
@@ -92,15 +92,26 @@ class Export(private val context: Context, private val progress: (Int, Int) -> U
             canvas.scale(scale, scale)
             if (ref == null) PaperDrawing().draw(canvas, page)
             paintPage(canvas, content.texts.map(::TextItem), content.strokes.map { it.toItem() })
-            val one = drawn(listOf(page.width to page.height)) { _, c ->
-                c.drawColor(Color.WHITE)
-                c.scale(1 / scale, 1 / scale)
-                c.drawBitmap(bitmap, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
+            // Written here and not by Android's PDF writer, whose pictures its own
+            // PDF engine draws in the wrong colours.
+            val single = File(scratch, "$i.pdf")
+            val pixels = IntArray(bitmap.width)
+            single.outputStream().buffered().use { out ->
+                PdfWriter(out).writePicture(page.width, page.height, bitmap.width, bitmap.height) { y, row ->
+                    bitmap.getPixels(pixels, 0, pixels.size, 0, y, pixels.size, 1)
+                    pixels.forEachIndexed { x, c ->
+                        row[x * 3] = (c shr 16).toByte()
+                        row[x * 3 + 1] = (c shr 8).toByte()
+                        row[x * 3 + 2] = c.toByte()
+                    }
+                }
             }
+            val one = PdfFile.open(single)
             bitmap.recycle()
             OutPage(one, 0, emptyList(), bookmark(number, page))
         }
         write(out, to)
+        scratch.deleteRecursively()
     }
 
     private fun bookmark(number: Int, page: Page) =

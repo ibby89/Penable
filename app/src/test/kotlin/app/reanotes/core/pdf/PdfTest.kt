@@ -130,6 +130,38 @@ class PdfTest {
         assertEquals(1, shown.dict(shown.dict(page["Resources"])!!["XObject"])!!.size)
     }
 
+    /** A page whose font maps codes to Arabic letters, drawn right to left with a vowel mark apart. */
+    @Test fun readsArabicByWhereTheLettersAre() {
+        val map = "1 beginbfchar <41> <0645> endbfchar 1 beginbfchar <42> <062F> endbfchar " +
+            "1 beginbfchar <43> <064E> endbfchar 1 beginbfchar <44> <0644 0627> endbfchar"
+        // Drawn: dal at the left, then the mark raised, then meem, then the joined lam-alef at the right.
+        val drawing = "BT /F 10 Tf 20 100 Td (B) Tj 5 4 Td (C) Tj 1 -4 Td (A) Tj 6 0 Td (D) Tj ET"
+        val bodies = listOf(
+            "<</Type/Catalog/Pages 2 0 R>>",
+            "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 200 300]>>",
+            "<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</Font<</F 5 0 R>>>>>>",
+            "<</Length ${drawing.length}>>\nstream\n$drawing\nendstream",
+            "<</Type/Font/Subtype/TrueType/FirstChar 65/Widths[600 600 0 600]/ToUnicode 6 0 R>>",
+            "<</Length ${map.length}>>\nstream\n$map\nendstream",
+        )
+        val out = StringBuilder("%PDF-1.7\n")
+        bodies.forEachIndexed { i, body -> out.append("${i + 1} 0 obj\n$body\nendobj\n") }
+        out.append("trailer\n<</Root 1 0 R>>\n")
+        val line = PdfFile(out.toString().toByteArray(Charsets.ISO_8859_1)).text(0).single()
+        assertEquals("\u0644\u0627\u0645\u062F", line.text)
+        assertTrue(line.exact)
+        // The last letter read is the leftmost.
+        assertEquals(20f, line.around(3, 3)[0], 0.01f)
+    }
+
+    @Test fun picturePagesAreReadableFiles() {
+        val out = ByteArrayOutputStream()
+        PdfWriter(out).writePicture(100f, 50f, 4, 2) { _, row -> row.fill(7) }
+        val pdf = PdfFile(out.toByteArray())
+        assertEquals(1, pdf.pages.size)
+        assertTrue(pdf.text(0).isEmpty())
+    }
+
     @Test fun bookmarksJoinTheContents() {
         val out = write(PdfFile(plain()), bookmark = "اختبار")
         assertEquals(

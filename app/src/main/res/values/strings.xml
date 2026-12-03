@@ -173,4 +173,5 @@
     <string name="export_failed">The PDF could not be made.</string>
     <string name="export_protected">This PDF is protected, so its text cannot be kept selectable. Choose Flattened pictures.</string>
     <string name="saved">Saved</string>
+    <string name="no_text">Scanned PDF: no text to search</string>
 </resources>

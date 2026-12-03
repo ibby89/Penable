@@ -5,7 +5,6 @@ package app.reanotes
 
 import android.app.Activity
 import android.graphics.RectF
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
@@ -39,6 +38,8 @@ class Search(
     @Volatile private var request = 0
     private var hits = listOf<Hit>()
     private var at = 0
+    /** The PDF pages searched are all pictures, so there was nothing to read. */
+    private var scanned = false
     private val later = Runnable { run() }
 
     private val field = EditText(activity).apply {
@@ -98,6 +99,7 @@ class Search(
         val mine = ++request
         hits = emptyList()
         at = 0
+        scanned = false
         show()
         count.text = ""
         if (query.isEmpty()) return
@@ -110,13 +112,17 @@ class Search(
     private fun look(all: List<Page>, query: String, first: Int, mine: Int) {
         val found = mutableListOf<Hit>()
         var start = -1
+        var pdfPages = 0
+        var textPages = 0
         for ((i, page) in all.withIndex()) {
             if (mine != request) return
             val here = mutableListOf<RectF>()
             page.pdf?.let { ref ->
-                if (Build.VERSION.SDK_INT >= 35) {
-                    runCatching { Pdf.search(ref, query) }.onSuccess { here += it }.onFailure { Log.e("ReaNotes", "search failed", it) }
-                }
+                pdfPages++
+                runCatching { Pdf.search(ref, query) }.onSuccess {
+                    here += it.rects
+                    if (it.hasText) textPages++
+                }.onFailure { Log.e("ReaNotes", "search failed", it) }
             }
             val done = java.util.concurrent.CountDownLatch(1)
             Store.read(page.id, { it.run() }) { content ->
@@ -135,6 +141,7 @@ class Search(
             if (mine != request) return@post
             hits = found
             at = maxOf(start, 0)
+            scanned = found.isEmpty() && pdfPages > 0 && textPages == 0
             show()
         }
     }
@@ -147,7 +154,7 @@ class Search(
 
     private fun show() {
         val current = hits.getOrNull(at)
-        count.text = if (current == null) activity.getString(R.string.no_results)
+        count.text = if (current == null) activity.getString(if (scanned) R.string.no_text else R.string.no_results)
         else activity.getString(R.string.page_of, at + 1, hits.size)
         canvas.showFinds(hits.groupBy({ it.page }, { it.rect }), current?.let { it.page to it.rect })
     }

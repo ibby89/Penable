@@ -5,6 +5,7 @@ package app.reanotes.core.pdf
 
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.util.zip.Inflater
 
 // The object types of a PDF file. Numbers, booleans and null are Kotlin's own.
@@ -31,9 +32,32 @@ typealias Dict = Map<String, Any?>
 /** A stream with its data still encoded as in the file. */
 class Stream(val dict: Dict, val data: ByteArray)
 
+/** A copy of [length] bytes from [from], leaving the buffer's own position alone. */
+internal fun ByteBuffer.bytes(from: Int, length: Int) = ByteArray(length).also {
+    val view = duplicate()
+    view.position(from)
+    view.get(it)
+}
+
 /** Reads PDF syntax from [bytes], starting at [at]. */
-class Parser(private val bytes: ByteArray, var at: Int = 0) {
-    private fun peek(offset: Int = 0) = if (at + offset < bytes.size) bytes[at + offset].toInt() and 0xFF else -1
+class Parser(private val bytes: ByteBuffer, var at: Int = 0) {
+    constructor(bytes: ByteArray, at: Int = 0) : this(ByteBuffer.wrap(bytes), at)
+
+    private val size = bytes.limit()
+
+    private fun peek(offset: Int = 0) = if (at + offset < size) bytes.get(at + offset).toInt() and 0xFF else -1
+
+    /** True at the end of the data, space and comments aside. */
+    fun finished(): Boolean {
+        skipSpace()
+        return at >= size
+    }
+
+    /** The first character of what comes next, or -1. */
+    fun next(): Int {
+        skipSpace()
+        return peek()
+    }
 
     fun skipSpace() {
         while (true) {
@@ -49,7 +73,7 @@ class Parser(private val bytes: ByteArray, var at: Int = 0) {
         skipSpace()
         val start = at
         while (isRegular(peek())) at++
-        return String(bytes, start, at - start, Charsets.ISO_8859_1)
+        return String(bytes.bytes(start, at - start), Charsets.ISO_8859_1)
     }
 
     fun value(depth: Int = 0): Any? {
@@ -101,9 +125,9 @@ class Parser(private val bytes: ByteArray, var at: Int = 0) {
         at++
         val out = ByteArrayOutputStream()
         while (isRegular(peek())) {
-            var c = bytes[at++].toInt()
-            if (c == '#'.code && at + 1 < bytes.size) {
-                val code = String(bytes, at, 2, Charsets.ISO_8859_1).toIntOrNull(16)
+            var c = bytes.get(at++).toInt()
+            if (c == '#'.code && at + 1 < size) {
+                val code = String(bytes.bytes(at, 2), Charsets.ISO_8859_1).toIntOrNull(16)
                 if (code != null) {
                     c = code
                     at += 2
@@ -213,6 +237,38 @@ fun inflate(data: ByteArray): ByteArray {
         if (out.size() == 0) throw IOException("bad compressed stream", e)
     } finally {
         inflater.end()
+    }
+    return out.toByteArray()
+}
+
+internal fun asciiHex(data: ByteArray): ByteArray {
+    val digits = String(data, Charsets.ISO_8859_1).substringBefore('>').filterNot { isSpace(it.code) }
+    val even = if (digits.length % 2 == 0) digits else digits + "0"
+    return ByteArray(even.length / 2) { (even.substring(it * 2, it * 2 + 2).toIntOrNull(16) ?: 0).toByte() }
+}
+
+internal fun ascii85(data: ByteArray): ByteArray {
+    val out = ByteArrayOutputStream()
+    var value = 0L
+    var count = 0
+    for (b in data) {
+        val c = b.toInt() and 0xFF
+        if (c == '~'.code) break
+        if (c == 'z'.code && count == 0) {
+            out.write(ByteArray(4))
+            continue
+        }
+        if (c < '!'.code || c > 'u'.code) continue
+        value = value * 85 + (c - '!'.code)
+        if (++count == 5) {
+            for (shift in 24 downTo 0 step 8) out.write((value shr shift).toInt())
+            value = 0
+            count = 0
+        }
+    }
+    if (count > 1) {
+        repeat(5 - count) { value = value * 85 + 84 }
+        for (i in 0 until count - 1) out.write((value shr (24 - i * 8)).toInt())
     }
     return out.toByteArray()
 }

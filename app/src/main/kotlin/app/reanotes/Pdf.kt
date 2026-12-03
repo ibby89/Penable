@@ -28,9 +28,14 @@ import app.reanotes.core.PdfRef
 import app.reanotes.core.findAll
 import app.reanotes.core.pdf.PdfFile
 import app.reanotes.core.pdf.PdfWriter
-import java.io.ByteArrayOutputStream
+import app.reanotes.core.pdf.TextLine
+import app.reanotes.core.pdf.notes
+import app.reanotes.core.pdf.text
 import java.io.File
 import java.util.concurrent.Executors
+
+/** What a search of one page gave: [hasText] is false for a page that is only pictures. */
+class Found(val rects: List<RectF>, val hasText: Boolean)
 
 /** Android's PDF engine, one document at a time: it is not thread safe. */
 object Pdf {
@@ -65,8 +70,59 @@ object Pdf {
      * Where [query] is on a page. The engine's own search wants the exact letters,
      * which Arabic seldom survives, so the page's text is matched here too.
      */
+    fun search(ref: PdfRef, query: String): Found {
+        val page = pageSearch(ref, query)
+        // Typed boxes from other apps (or from here, shared and brought back).
+        val notes = runCatching {
+            PdfFile.open(Store.library.pdfFile(ref.doc)).notes(ref.index)
+        }.getOrNull().orEmpty()
+        val more = matches(notes, query).filter { r -> page.rects.none { RectF.intersects(it, r) } }
+        return Found(page.rects + more, page.hasText || notes.isNotEmpty())
+    }
+
+    private fun pageSearch(ref: PdfRef, query: String): Found {
+        // Our own reading of the page comes first: see PdfText.
+        val lines = runCatching { reader(ref.doc)?.text(ref.index) }
+            .onFailure { Log.w("ReaNotes", "text not read: $it") }.getOrNull().orEmpty()
+        val read = lines.any { it.text.isNotBlank() }
+        if (read && (lines.first().exact || Build.VERSION.SDK_INT < 35)) return Found(matches(lines, query), true)
+        // Protected files and the like, which only the engine can read.
+        if (Build.VERSION.SDK_INT < 35) return Found(emptyList(), true)
+        val engine = engineSearch(ref, query)
+        // Rough places from our reading beat none from the engine.
+        return if (read && engine.rects.isEmpty()) Found(matches(lines, query), true) else engine
+    }
+
+    private fun matches(lines: List<TextLine>, query: String): List<RectF> {
+        // Lines are joined so that a phrase may run from one to the next.
+        val all = lines.joinToString("\n") { it.text }
+        val starts = IntArray(lines.size)
+        for (i in 1 until lines.size) starts[i] = starts[i - 1] + lines[i - 1].text.length + 1
+        return findAll(all, query).flatMap { range ->
+            lines.indices.mapNotNull { i ->
+                val from = maxOf(range.first - starts[i], 0)
+                val to = minOf(range.last - starts[i], lines[i].text.length - 1)
+                if (from > to) null else lines[i].around(from, to).let { RectF(it[0], it[1], it[2], it[3]) }
+            }
+        }
+    }
+
+    private var read: Pair<Long, PdfFile?>? = null
+
+    @Synchronized
+    private fun reader(doc: Long): PdfFile? {
+        read?.let { if (it.first == doc) return it.second }
+        // The display copy, where there is one, also holds the text of annotations.
+        val view = Store.library.viewFile(doc)
+        val file = runCatching {
+            PdfFile.open(if (view.isFile) view else Store.library.pdfFile(doc))
+        }.getOrNull()
+        read = doc to file
+        return file
+    }
+
     @TargetApi(35)
-    fun search(ref: PdfRef, query: String): List<RectF> = with(ref.doc) { renderer ->
+    private fun engineSearch(ref: PdfRef, query: String): Found = with(ref.doc) { renderer ->
         renderer.openPage(ref.index).use { page ->
             val text = page.textContents.joinToString("\n") { it.text }
             val found = findAll(text, query, extracted = true).flatMap { range ->
@@ -77,7 +133,7 @@ object Pdf {
             for (rect in page.searchText(query).flatMap { it.bounds }) {
                 if (found.none { RectF.intersects(it, rect) }) found += rect
             }
-            found
+            Found(found, text.isNotBlank())
         }
     }
 
@@ -90,9 +146,10 @@ object Pdf {
     fun prepare(doc: Long) {
         val view = Store.library.viewFile(doc)
         runCatching {
-            val source = PdfFile(Store.library.pdfFile(doc).readBytes())
-            val bytes = ByteArrayOutputStream()
-            if (PdfWriter(bytes).writeForDisplay(source)) view.writeBytes(bytes.toByteArray())
+            val source = PdfFile.open(Store.library.pdfFile(doc))
+            var made = false
+            view.outputStream().buffered().use { made = PdfWriter(it).writeForDisplay(source) }
+            if (!made) view.delete()
         }.onFailure {
             Log.w("ReaNotes", "annotations not drawn: $it")
             view.delete()

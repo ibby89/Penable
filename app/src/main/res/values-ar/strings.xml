@@ -185,4 +185,5 @@
     <string name="export_failed">تعذّر إنشاء ملف PDF.</string>
     <string name="export_protected">ملف PDF هذا محمي، لذا لا يمكن إبقاء نصه قابلاً للتحديد. اختر الصور المسطّحة.</string>
     <string name="saved">تم الحفظ</string>
+    <string name="no_text">ملف ممسوح ضوئيًا: لا نص للبحث</string>
 </resources>

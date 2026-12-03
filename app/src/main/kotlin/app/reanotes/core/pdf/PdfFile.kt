@@ -4,7 +4,11 @@
 package app.reanotes.core.pdf
 
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 
 class Encrypted : IOException("encrypted PDF")
 
@@ -12,10 +16,15 @@ class Encrypted : IOException("encrypted PDF")
 data class Contents(val title: String, val page: Int, val level: Int)
 
 /**
- * A PDF read into memory: enough to find its pages and its contents and to copy
- * them into a new file. Streams are never decoded except the file's own tables.
+ * A PDF: enough to find its pages, text and contents and to copy them into a new
+ * file. A file on disk is mapped, not loaded, so its size does not count against
+ * the app's memory, and streams are copied out only while they are in use.
  */
-class PdfFile(private val bytes: ByteArray) {
+class PdfFile(private val bytes: ByteBuffer) {
+    constructor(bytes: ByteArray) : this(ByteBuffer.wrap(bytes))
+
+    private val size = bytes.limit()
+
     /** Where an object is: at an offset, or [index]th in an object stream. */
     private class At(val offset: Int, val stream: Int = 0, val index: Int = 0)
 
@@ -89,7 +98,8 @@ class PdfFile(private val bytes: ByteArray) {
         } catch (e: RuntimeException) {
             null
         }
-        cache[num] = value
+        // A stream's bytes are let go again; everything else is worth keeping.
+        if (value is Stream) cache.remove(num) else cache[num] = value
         return value
     }
 
@@ -102,21 +112,21 @@ class PdfFile(private val bytes: ByteArray) {
         val back = p.at
         if (value is Map<*, *> && p.word() == "stream") {
             var start = p.at
-            if (start < bytes.size && bytes[start] == '\r'.code.toByte()) start++
-            if (start < bytes.size && bytes[start] == '\n'.code.toByte()) start++
+            if (start < size && bytes.get(start) == '\r'.code.toByte()) start++
+            if (start < size && bytes.get(start) == '\n'.code.toByte()) start++
             @Suppress("UNCHECKED_CAST")
             val dict = value as Dict
             val length = (resolve(dict["Length"]) as? Number)?.toInt()
-            val end = if (length != null && length >= 0 && start + length <= bytes.size && endsAt(start + length)) {
+            val end = if (length != null && length >= 0 && start + length <= size && endsAt(start + length)) {
                 start + length
             } else {
                 var e = indexOf(END, start)
                 if (e < 0) throw IOException("unterminated stream")
-                if (e > start && bytes[e - 1] == '\n'.code.toByte()) e--
-                if (e > start && bytes[e - 1] == '\r'.code.toByte()) e--
+                if (e > start && bytes.get(e - 1) == '\n'.code.toByte()) e--
+                if (e > start && bytes.get(e - 1) == '\r'.code.toByte()) e--
                 e
             }
-            return Stream(dict, bytes.copyOfRange(start, end))
+            return Stream(dict, bytes.bytes(start, end - start))
         }
         p.at = back
         return value
@@ -124,7 +134,7 @@ class PdfFile(private val bytes: ByteArray) {
 
     private fun endsAt(position: Int): Boolean {
         var i = position
-        while (i < bytes.size && isSpace(bytes[i].toInt())) i++
+        while (i < size && isSpace(bytes.get(i).toInt())) i++
         return matches(END, i)
     }
 
@@ -143,13 +153,24 @@ class PdfFile(private val bytes: ByteArray) {
         return Parser(data, offsets[index]).value()
     }
 
-    /** Undoes the filters the file's own tables may use. */
-    private fun decode(stream: Stream): ByteArray {
-        val filter = resolve(stream.dict["Filter"]).let { if (it is List<*>) it.singleOrNull() ?: it.takeIf { l -> l.isNotEmpty() } else it }
-        if (filter == null) return stream.data
-        if (filter != Name("FlateDecode")) throw IOException("unsupported filter $filter")
-        val data = inflate(stream.data)
-        val parms = resolve(stream.dict["DecodeParms"]).let { dict(if (it is List<*>) it.firstOrNull() else it) }
+    /** Undoes the filters used by tables, page drawing and font maps. Pictures are left alone. */
+    fun decode(stream: Stream): ByteArray {
+        val filter = resolve(stream.dict["Filter"])
+        val filters = if (filter is List<*>) filter.map { resolve(it) } else listOfNotNull(filter)
+        val parms = resolve(stream.dict["DecodeParms"])
+        var data = stream.data
+        filters.forEachIndexed { i, name ->
+            data = when (name) {
+                Name("FlateDecode") -> predicted(inflate(data), dict(if (parms is List<*>) parms.getOrNull(i) else parms))
+                Name("ASCII85Decode") -> ascii85(data)
+                Name("ASCIIHexDecode") -> asciiHex(data)
+                else -> throw IOException("unsupported filter $name")
+            }
+        }
+        return data
+    }
+
+    private fun predicted(data: ByteArray, parms: Dict?): ByteArray {
         val predictor = (parms?.get("Predictor") as? Number)?.toInt() ?: 1
         if (predictor < 10) {
             if (predictor != 1) throw IOException("unsupported predictor $predictor")
@@ -262,7 +283,13 @@ class PdfFile(private val bytes: ByteArray) {
         recovered = true
         where.clear()
         cache.clear()
-        val text = String(bytes, Charsets.ISO_8859_1)
+        // The file seen as characters, without a copy of it.
+        val text = object : CharSequence {
+            override val length get() = size
+            override fun get(index: Int) = (bytes.get(index).toInt() and 0xFF).toChar()
+            override fun subSequence(startIndex: Int, endIndex: Int): CharSequence =
+                String(bytes.bytes(startIndex, endIndex - startIndex), Charsets.ISO_8859_1)
+        }
         for (m in Regex("(?<![0-9])([0-9]{1,9})[ \\r\\n\\t]+([0-9]{1,5})[ \\r\\n\\t]+obj(?![a-z])").findAll(text)) {
             // Later definitions replace earlier ones.
             where[m.groupValues[1].toInt()] = At(m.range.first)
@@ -298,15 +325,15 @@ class PdfFile(private val bytes: ByteArray) {
     }
 
     private fun matches(wanted: ByteArray, at: Int) =
-        at >= 0 && at + wanted.size <= bytes.size && wanted.indices.all { bytes[at + it] == wanted[it] }
+        at >= 0 && at + wanted.size <= size && wanted.indices.all { bytes.get(at + it) == wanted[it] }
 
     private fun indexOf(wanted: ByteArray, from: Int): Int {
-        for (i in from..bytes.size - wanted.size) if (matches(wanted, i)) return i
+        for (i in from..size - wanted.size) if (matches(wanted, i)) return i
         return -1
     }
 
     private fun lastIndexOf(wanted: ByteArray): Int {
-        for (i in bytes.size - wanted.size downTo 0) if (matches(wanted, i)) return i
+        for (i in size - wanted.size downTo 0) if (matches(wanted, i)) return i
         return -1
     }
 
@@ -356,6 +383,11 @@ class PdfFile(private val bytes: ByteArray) {
     }
 
     companion object {
+        /** Maps [file]; it must not be changed while the result is in use. */
+        fun open(file: File) = PdfFile(
+            RandomAccessFile(file, "r").use { it.channel.map(FileChannel.MapMode.READ_ONLY, 0, it.length()) },
+        )
+
         private val END = "endstream".toByteArray()
         private val INHERITED = listOf("Resources", "MediaBox", "CropBox", "Rotate")
         private const val MAX_CONTENTS = 5000

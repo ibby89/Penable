@@ -6,6 +6,7 @@ package app.reanotes
 import android.app.Activity
 import android.os.Bundle
 import app.reanotes.core.Align
+import app.reanotes.core.pdf.text
 import app.reanotes.core.Edit
 import app.reanotes.core.Font
 import app.reanotes.core.ListKind
@@ -91,8 +92,9 @@ class SeedActivity : Activity() {
         intent.getStringExtra("find")?.takeIf { android.os.Build.VERSION.SDK_INT >= 35 }?.let { queries ->
             Store.open(this)
             val doc = java.io.File(filesDir, "pdf").listFiles()!!.first { !it.name.endsWith(".view.pdf") }.nameWithoutExtension.toLong()
+            app.reanotes.core.pdf.PdfFile.open(Store.library.viewFile(doc).takeIf { it.isFile } ?: Store.library.pdfFile(doc)).text(0).forEach { android.util.Log.i("Probe", "LINE ${it.text}") }
             for (q in queries.split(",")) {
-                android.util.Log.i("Probe", "$q: ${Pdf.search(app.reanotes.core.PdfRef(doc, 0, 595f, 842f), q).size}")
+                android.util.Log.i("Probe", "$q: ${Pdf.search(app.reanotes.core.PdfRef(doc, 0, 595f, 842f), q).rects.size}")
             }
         }
         // `--es export selectable|flat` also writes the notebook to out.pdf there.
