@@ -16,6 +16,9 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
+import android.widget.OverScroller
+import android.view.VelocityTracker
 import android.view.WindowInsets
 import android.os.Build
 import android.widget.FrameLayout
@@ -41,6 +44,7 @@ import app.reanotes.core.subdivided
 import java.util.TreeMap
 import kotlin.math.hypot
 
+private const val FAR = 1_000_000
 private const val GAP = 12f // between pages, in points
 
 /** A page in the column. [items] is null until its ink has been loaded. */
@@ -610,8 +614,10 @@ class CanvasView(
             textPointer = false
             val finger = event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER
             // A finger on the selection drags it instead of the page, unless the pencil is near.
-            fingerOnLasso = finger && !penNear && lasso.grabs(event.x, event.y)
-            tapping = finger
+            // A touch that stops a coasting page does only that.
+            val stopped = halt()
+            fingerOnLasso = finger && !penNear && !stopped && lasso.grabs(event.x, event.y)
+            tapping = finger && !stopped
             tapX = event.x
             tapY = event.y
         }
@@ -787,6 +793,7 @@ class CanvasView(
     }
 
     private fun startPen(event: MotionEvent, index: Int) {
+        halt()
         requestUnbufferedDispatch(event)
         penPointer = event.getPointerId(index)
         palmLock = true // fingers already down are probably the writing hand
@@ -946,8 +953,61 @@ class CanvasView(
         changed(sheet, area)
     }
 
+    // Momentum after a flick, with the system's own feel.
+    private val scroller = OverScroller(context)
+    private var velocity: VelocityTracker? = null
+    private var flungX = 0
+    private var flungY = 0
+    private var travelled = false
+
+    private val coast = object : Runnable {
+        override fun run() {
+            if (!scroller.computeScrollOffset()) return
+            val x = viewport.offsetX
+            val y = viewport.offsetY
+            viewport.transform(0f, 0f, 1f, (scroller.currX - flungX).toFloat(), (scroller.currY - flungY).toFloat())
+            val stuck = x == viewport.offsetX && y == viewport.offsetY &&
+                (scroller.currX != flungX || scroller.currY != flungY)
+            flungX = scroller.currX
+            flungY = scroller.currY
+            updateMatrices()
+            // At an edge there is nothing left to do.
+            if (stuck) scroller.forceFinished(true) else postOnAnimation(this)
+        }
+    }
+
+    /** Stops a coasting page; true if it was moving. */
+    private fun halt(): Boolean {
+        val moving = !scroller.isFinished
+        scroller.forceFinished(true)
+        removeCallbacks(coast)
+        return moving
+    }
+
+    private fun fling() {
+        val tracker = velocity ?: return
+        val limits = ViewConfiguration.get(context)
+        tracker.computeCurrentVelocity(1000, limits.scaledMaximumFlingVelocity.toFloat())
+        val vx = tracker.xVelocity
+        val vy = tracker.yVelocity
+        if (hypot(vx, vy) < limits.scaledMinimumFlingVelocity) return
+        flungX = 0
+        flungY = 0
+        scroller.fling(0, 0, vx.toInt(), vy.toInt(), -FAR, FAR, -FAR, FAR)
+        postOnAnimation(coast)
+    }
+
     private fun moveFingers(event: MotionEvent) {
         val action = event.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) {
+            velocity = (velocity ?: VelocityTracker.obtain()).also { it.clear() }
+            travelled = false
+        }
+        velocity?.addMovement(event)
+        // Only a single finger that actually moved the page throws it.
+        if (action == MotionEvent.ACTION_UP && travelled && fingers == 1) fling()
+        // After a pinch, the finger left behind must not throw it.
+        if (action == MotionEvent.ACTION_POINTER_DOWN) travelled = false
         val lifting = if (action == MotionEvent.ACTION_POINTER_UP) event.actionIndex else -1
         var n = 0
         var x = 0f
@@ -974,6 +1034,7 @@ class CanvasView(
         if (n == fingers && action == MotionEvent.ACTION_MOVE) {
             val factor = if (n > 1 && spread > 0 && s > 0) s / spread else 1f
             pan(x, y, factor, x - focusX, y - focusY)
+            if (n == 1 && hypot(event.x - tapX, event.y - tapY) > touchSlop) travelled = true
         }
         fingers = n
         focusX = x

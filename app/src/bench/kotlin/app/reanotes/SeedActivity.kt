@@ -38,6 +38,8 @@ class SeedActivity : Activity() {
         filesDir.listFiles()?.forEach { it.deleteRecursively() }
         val library = Library(filesDir)
         val book = library.createNotebook(ROOT, "Bench", 0, Paper.RULED, PageSize.A4)
+        // `--ei pages N` makes the notebook N pages long.
+        repeat(intent.getIntExtra("pages", 1) - 1) { library.addPage(book.id, 1, Paper.RULED, PageSize.A4) }
         val page = book.pages[0].id
         val strokes = (0 until intent.getIntExtra("strokes", 0)).map { n ->
             val x = 20 + (n % 50) * 11f
