@@ -1,0 +1,176 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+package app.reanotes
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
+import app.reanotes.core.Page
+import app.reanotes.core.StrokeData
+import app.reanotes.core.Tool
+import app.reanotes.core.pdf.Annot
+import app.reanotes.core.pdf.OutPage
+import app.reanotes.core.pdf.PdfFile
+import app.reanotes.core.pdf.PdfWriter
+import java.io.ByteArrayOutputStream
+import java.io.File
+import kotlin.math.ceil
+import kotlin.math.roundToInt
+
+/** Writes pages of a notebook out as a PDF. Call off the UI thread. */
+class Export(private val context: Context, private val progress: (Int, Int) -> Unit) {
+    /**
+     * The original PDF pages with the ink and typed text added as standard
+     * annotations. Throws [app.reanotes.core.pdf.Encrypted] for a protected PDF.
+     */
+    fun selectable(pages: List<Pair<Int, Page>>, to: File) {
+        val contents = pages.map { read(it.second) }
+        val sources = HashMap<Long, PdfFile>()
+        // Pages with no PDF behind them get their paper drawn into one.
+        val blank = pages.filter { it.second.pdf == null }.map { it.second }
+        val paper = if (blank.isEmpty()) null else drawn(blank.map { it.width to it.height }) { i, canvas ->
+            PaperDrawing().draw(canvas, blank[i])
+        }
+        // The look of every typed box, a page each.
+        val boxes = contents.flatMap { it.texts }.map(::TextItem)
+        val looks = if (boxes.isEmpty()) null else drawn(boxes.map { it.bounds.width() to it.bounds.height() }) { i, canvas ->
+            canvas.translate(-boxes[i].box.x, -boxes[i].box.y)
+            boxes[i].draw(canvas)
+        }
+        var nextBlank = 0
+        var nextBox = 0
+        val out = pages.mapIndexed { i, (number, page) ->
+            progress(i + 1, pages.size)
+            val marks = ArrayList<Annot>()
+            // Typed text lies under the ink, as on screen.
+            for (box in contents[i].texts) {
+                val look = boxes[nextBox].bounds
+                marks += Annot.Box(
+                    looks!!, nextBox++, look.left, look.top,
+                    look.left + ceil(look.width()), look.top + ceil(look.height()), box.text,
+                )
+            }
+            contents[i].strokes.forEach { marks += annotation(it) }
+            val ref = page.pdf
+            val source = if (ref == null) paper!! else sources.getOrPut(ref.doc) {
+                PdfFile(Store.library.pdfFile(ref.doc).readBytes())
+            }
+            OutPage(source, ref?.index ?: nextBlank++, marks, bookmark(number, page))
+        }
+        write(out, to)
+    }
+
+    /** Every page as one picture: looks the same everywhere, nothing can be picked out. */
+    fun flattened(pages: List<Pair<Int, Page>>, to: File) {
+        val out = pages.mapIndexed { i, (number, page) ->
+            progress(i + 1, pages.size)
+            val content = read(page)
+            val scale = minOf(DPI / 72f, MAX_PIXELS / maxOf(page.width, page.height))
+            val bitmap = Bitmap.createBitmap(
+                (page.width * scale).roundToInt(), (page.height * scale).roundToInt(), Bitmap.Config.ARGB_8888,
+            )
+            val ref = page.pdf
+            if (ref != null) check(Pdf.render(ref, bitmap, Matrix().apply { setScale(scale, scale) })) { "page not read" }
+            val canvas = Canvas(bitmap)
+            canvas.scale(scale, scale)
+            if (ref == null) PaperDrawing().draw(canvas, page)
+            content.texts.forEach { TextItem(it).draw(canvas) }
+            val ink = Paint(Paint.ANTI_ALIAS_FLAG)
+            for (stroke in content.strokes) {
+                ink.color = stroke.color
+                canvas.drawPath(stroke.toItem().path, ink)
+            }
+            val one = drawn(listOf(page.width to page.height)) { _, c ->
+                c.drawColor(Color.WHITE)
+                c.scale(1 / scale, 1 / scale)
+                c.drawBitmap(bitmap, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
+            }
+            bitmap.recycle()
+            OutPage(one, 0, emptyList(), bookmark(number, page))
+        }
+        write(out, to)
+    }
+
+    private fun bookmark(number: Int, page: Page) =
+        page.bookmark?.ifEmpty { context.getString(R.string.page_number, number + 1) }
+
+    private fun write(pages: List<OutPage>, to: File) {
+        to.outputStream().buffered().use { PdfWriter(it, context.getString(R.string.bookmarks)).write(pages) }
+    }
+
+    private fun read(page: Page): PageContent {
+        var content: PageContent? = null
+        val done = java.util.concurrent.CountDownLatch(1)
+        Store.read(page.id, { it.run() }) {
+            content = it
+            done.countDown()
+        }
+        done.await()
+        return checkNotNull(content) { "page not read" }
+    }
+
+    /** Draws pages with Android's PDF writer, which keeps shapes and text as such. */
+    private fun drawn(sizes: List<Pair<Float, Float>>, draw: (Int, Canvas) -> Unit): PdfFile {
+        val document = PdfDocument()
+        try {
+            sizes.forEachIndexed { i, (width, height) ->
+                val page = document.startPage(
+                    PdfDocument.PageInfo.Builder(ceil(width).toInt(), ceil(height).toInt(), i + 1).create(),
+                )
+                draw(i, page.canvas)
+                document.finishPage(page)
+            }
+            val bytes = ByteArrayOutputStream()
+            document.writeTo(bytes)
+            return PdfFile(bytes.toByteArray())
+        } finally {
+            document.close()
+        }
+    }
+
+    private fun annotation(stroke: StrokeData): Annot {
+        if (stroke.tool.isMark) {
+            val rects = FloatArray(stroke.count / 2 * 4)
+            for (i in 0 until stroke.count / 2) {
+                rects[i * 4] = stroke.x(i * 2)
+                rects[i * 4 + 1] = stroke.y(i * 2)
+                rects[i * 4 + 2] = stroke.x(i * 2 + 1)
+                rects[i * 4 + 3] = stroke.y(i * 2 + 1)
+            }
+            val kind = when (stroke.tool) {
+                Tool.UNDERLINE -> Annot.TextKind.UNDERLINE
+                Tool.STRIKE_OUT -> Annot.TextKind.STRIKE_OUT
+                else -> Annot.TextKind.HIGHLIGHT
+            }
+            return Annot.Text(kind, rects, stroke.color)
+        }
+        // The outline as drawn, its curves followed to a twentieth of a point.
+        val points = stroke.toItem().path.approximate(0.05f)
+        val rings = ArrayList<FloatArray>()
+        val ring = ArrayList<Float>()
+        for (i in points.indices step 3) {
+            // Length does not advance across a jump to the next ring.
+            val jump = i > 0 && points[i] == points[i - 3] &&
+                (points[i + 1] != points[i - 2] || points[i + 2] != points[i - 1])
+            if (jump) {
+                rings += ring.toFloatArray()
+                ring.clear()
+            }
+            ring += points[i + 1]
+            ring += points[i + 2]
+        }
+        if (ring.isNotEmpty()) rings += ring.toFloatArray()
+        val centre = FloatArray(stroke.count * 2) { if (it % 2 == 0) stroke.x(it / 2) else stroke.y(it / 2) }
+        return Annot.Ink(rings, centre, stroke.size, stroke.color, stroke.tool == Tool.HIGHLIGHTER)
+    }
+
+    private companion object {
+        const val DPI = 180
+        const val MAX_PIXELS = 3000f
+    }
+}

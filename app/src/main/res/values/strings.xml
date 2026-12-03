@@ -157,4 +157,20 @@
     <string name="previous_result">Previous result</string>
     <string name="next_result">Next result</string>
     <string name="no_results">No results</string>
+    <string name="contents">Contents</string>
+    <string name="share_pdf">Share as PDF</string>
+    <string name="share_format">Format</string>
+    <string name="keep_selectable">Keep text selectable</string>
+    <string name="flattened">Flattened pictures</string>
+    <string name="share_pages">Pages</string>
+    <string name="pages_all">All pages</string>
+    <string name="pages_this">This page</string>
+    <string name="pages_marked">Bookmarked pages</string>
+    <string name="share">Share</string>
+    <string name="save_to_device">Save to device</string>
+    <string name="preparing_pdf">Preparing PDF…</string>
+    <string name="preparing_page">Preparing page %1$d of %2$d…</string>
+    <string name="export_failed">The PDF could not be made.</string>
+    <string name="export_protected">This PDF is protected, so its text cannot be kept selectable. Choose Flattened pictures.</string>
+    <string name="saved">Saved</string>
 </resources>

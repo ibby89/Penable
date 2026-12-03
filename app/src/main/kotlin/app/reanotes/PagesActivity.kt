@@ -22,6 +22,8 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import app.reanotes.core.Page
+import app.reanotes.core.pdf.Contents
+import app.reanotes.core.pdf.PdfFile
 
 /**
  * Every page of a notebook. Tap to open; long press selects, and dragging the
@@ -36,7 +38,10 @@ class PagesActivity : Activity() {
     private val back = Back(this) { select(0) }
 
     private val pages: List<Page> get() = Store.library.get(notebook)?.pages?.toList().orEmpty()
-    private enum class Tab { PAGES, BOOKMARKS }
+    private enum class Tab { PAGES, CONTENTS, BOOKMARKS }
+    /** Entries of the imported PDFs' own tables of contents, with the page each leads to. */
+    private var contents = listOf<Pair<Contents, Long>>()
+    private lateinit var contentsList: ListView
     private var tab = Tab.PAGES
     private lateinit var tabs: LinearLayout
     private lateinit var list: ListView
@@ -90,7 +95,12 @@ class PagesActivity : Activity() {
             setPadding(dp(32), dp(48), dp(32), 0)
             visibility = View.GONE
         }
+        contentsList = ListView(this).apply {
+            adapter = ContentsAdapter()
+            visibility = View.GONE
+        }
         showTabs()
+        readContents()
         setContentView(
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -98,6 +108,7 @@ class PagesActivity : Activity() {
                 addView(bar, -1, dp(56))
                 addView(tabs, -1, dp(52))
                 addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(contentsList, LinearLayout.LayoutParams(-1, 0, 1f))
                 addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
                 addView(empty, LinearLayout.LayoutParams(-1, 0, 1f))
                 addView(actions, -1, dp(64))
@@ -135,11 +146,18 @@ class PagesActivity : Activity() {
         grid.visibility = if (tab == Tab.PAGES) View.VISIBLE else View.GONE
         list.visibility = if (tab == Tab.BOOKMARKS && !none) View.VISIBLE else View.GONE
         empty.visibility = if (none) View.VISIBLE else View.GONE
+        (contentsList.adapter as BaseAdapter).notifyDataSetChanged()
+        contentsList.visibility = if (tab == Tab.CONTENTS) View.VISIBLE else View.GONE
     }
 
     private fun showTabs() {
         tabs.removeAllViews()
-        for ((value, label) in listOf(Tab.PAGES to R.string.all_pages, Tab.BOOKMARKS to R.string.bookmarks)) {
+        val shown = listOfNotNull(
+            Tab.PAGES to R.string.all_pages,
+            (Tab.CONTENTS to R.string.contents).takeIf { contents.isNotEmpty() },
+            Tab.BOOKMARKS to R.string.bookmarks,
+        )
+        for ((value, label) in shown) {
             tabs.addView(
                 text(getString(label), 15f, if (tab == value) ACCENT else INK).apply {
                     gravity = Gravity.CENTER
@@ -156,6 +174,53 @@ class PagesActivity : Activity() {
                 },
                 -2, -1,
             )
+        }
+    }
+
+    /** Reading a large PDF takes a moment, so the tab appears when it is done. */
+    private fun readContents() {
+        val all = pages
+        val documents = all.mapNotNull { it.pdf?.doc }.distinct()
+        if (documents.isEmpty()) return
+        kotlin.concurrent.thread {
+            val found = documents.flatMap { doc ->
+                val entries = runCatching { PdfFile(Store.library.pdfFile(doc).readBytes()).contents() }
+                    .getOrElse { emptyList() }
+                entries.mapNotNull { entry ->
+                    all.firstOrNull { it.pdf?.doc == doc && it.pdf.index == entry.page }?.let { entry to it.id }
+                }
+            }
+            runOnUiThread {
+                if (isDestroyed || found.isEmpty()) return@runOnUiThread
+                contents = found
+                showTabs()
+                refresh()
+            }
+        }
+    }
+
+    private inner class ContentsAdapter : BaseAdapter() {
+        override fun getCount() = contents.size
+        override fun getItem(position: Int) = position
+        override fun getItemId(position: Int) = position.toLong()
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val (entry, page) = contents[position]
+            val number = pages.indexOfFirst { it.id == page } + 1
+            return LinearLayout(parent.context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(52)
+                setPaddingRelative(dp(24 + 20 * minOf(entry.level, 5)), dp(8), dp(24), dp(8))
+                addView(
+                    text(entry.title, 16f, bold = entry.level == 0).apply {
+                        textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+                        textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                    },
+                    LinearLayout.LayoutParams(0, -2, 1f),
+                )
+                if (number > 0) addView(text(number.toString(), 14f, MUTED))
+                setOnClickListener { open(page) }
+            }
         }
     }
 

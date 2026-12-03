@@ -32,6 +32,7 @@ import java.util.Locale
 
 private const val PT_TO_MM = 25.4f / 72
 private const val PICK_PAGE = 1
+private const val SAVE_PDF = 2
 
 class EditorActivity : Activity() {
     private lateinit var toolState: ToolState
@@ -194,6 +195,7 @@ class EditorActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == SAVE_PDF) sharing.save(data?.data.takeIf { resultCode == RESULT_OK })
         if (requestCode != PICK_PAGE) return
         val chosen = data?.getLongExtra(EXTRA_PAGE, 0)?.takeIf { it != 0L }
         refreshPages(chosen ?: canvas.currentPage?.id)
@@ -210,9 +212,16 @@ class EditorActivity : Activity() {
                 }
                 true
             }
+            menu.add(R.string.share_pdf).setOnMenuItemClickListener {
+                canvas.text.finish()
+                sharing.show(notebook, page.id)
+                true
+            }
             show()
         }
     }
+
+    private val sharing by lazy { ShareSheet(this, SAVE_PDF) }
 
     override fun onPause() {
         super.onPause()

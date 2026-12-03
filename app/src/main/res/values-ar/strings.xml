@@ -169,4 +169,20 @@
     <string name="previous_result">النتيجة السابقة</string>
     <string name="next_result">النتيجة التالية</string>
     <string name="no_results">لا نتائج</string>
+    <string name="contents">المحتويات</string>
+    <string name="share_pdf">مشاركة كملف PDF</string>
+    <string name="share_format">التنسيق</string>
+    <string name="keep_selectable">إبقاء النص قابلاً للتحديد</string>
+    <string name="flattened">صور مسطّحة</string>
+    <string name="share_pages">الصفحات</string>
+    <string name="pages_all">كل الصفحات</string>
+    <string name="pages_this">هذه الصفحة</string>
+    <string name="pages_marked">الصفحات المعلَّمة</string>
+    <string name="share">مشاركة</string>
+    <string name="save_to_device">حفظ في الجهاز</string>
+    <string name="preparing_pdf">جارٍ تجهيز ملف PDF…</string>
+    <string name="preparing_page">جارٍ تجهيز الصفحة %1$d من %2$d…</string>
+    <string name="export_failed">تعذّر إنشاء ملف PDF.</string>
+    <string name="export_protected">ملف PDF هذا محمي، لذا لا يمكن إبقاء نصه قابلاً للتحديد. اختر الصور المسطّحة.</string>
+    <string name="saved">تم الحفظ</string>
 </resources>

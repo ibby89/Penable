@@ -28,6 +28,11 @@ class SeedActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         check(packageName.endsWith(".bench"))
+        // `--es dump yes` copies the last shared PDF out, changing nothing else.
+        if (intent.hasExtra("dump")) {
+            ShareProvider.folder(this).listFiles()?.forEach { it.copyTo(java.io.File(getExternalFilesDir(null), "out.pdf"), true) }
+            return finish()
+        }
         getSharedPreferences("tools", MODE_PRIVATE).edit().clear().commit()
         filesDir.listFiles()?.forEach { it.deleteRecursively() }
         val library = Library(filesDir)
@@ -63,8 +68,26 @@ class SeedActivity : Activity() {
             val sizes = Pdf.load(library.pdfFile(doc), password).use { r ->
                 (0 until r.pageCount).map { i -> r.openPage(i).use { it.width.toFloat() to it.height.toFloat() } }
             }
+            Store.open(this)
+            Pdf.prepare(doc)
             val imported = library.createPdfNotebook(ROOT, name.removeSuffix(".pdf"), doc, sizes, password)
             getSharedPreferences("library", MODE_PRIVATE).edit().putLong("open", imported.id).commit()
+        }
+        // `--es export selectable|flat` also writes the notebook to out.pdf there.
+        intent.getStringExtra("export")?.let { mode ->
+            Store.open(this)
+            val id = getSharedPreferences("library", MODE_PRIVATE).getLong("open", 0)
+            val pages = Store.library.get(id)!!.pages.withIndex().map { it.index to it.value }
+            val to = java.io.File(getExternalFilesDir(null), "out.pdf")
+            to.delete()
+            val context = applicationContext
+            kotlin.concurrent.thread {
+                val export = Export(context) { _, _ -> }
+                val started = System.currentTimeMillis()
+                runCatching { if (mode == "flat") export.flattened(pages, to) else export.selectable(pages, to) }
+                    .onSuccess { android.util.Log.i("ReaNotes", "exported in ${System.currentTimeMillis() - started} ms") }
+                    .onFailure { android.util.Log.e("ReaNotes", "export failed", it) }
+            }
         }
         finish()
     }

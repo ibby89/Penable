@@ -22,6 +22,9 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.Toast
 import app.reanotes.core.PdfRef
+import app.reanotes.core.pdf.PdfFile
+import app.reanotes.core.pdf.PdfWriter
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -45,10 +48,31 @@ object Pdf {
     /** Runs [use] on a stored PDF, keeping the last few documents open. */
     @Synchronized
     fun <T> with(doc: Long, use: (PdfRenderer) -> T): T {
-        val renderer = open.remove(doc) ?: load(Store.library.pdfFile(doc), Store.library.password(doc))
+        val renderer = open.remove(doc) ?: run {
+            val view = Store.library.viewFile(doc)
+            if (view.isFile) load(view, null) else load(Store.library.pdfFile(doc), Store.library.password(doc))
+        }
         open[doc] = renderer
         while (open.size > KEEP) open.remove(open.keys.first())?.close()
         return use(renderer)
+    }
+
+    /**
+     * Android's engine leaves out most annotations, such as ink made elsewhere, so
+     * a PDF that has them is shown from a copy with them drawn in. The original is
+     * kept as it came and is what sharing starts from. Protected files are shown
+     * as the engine draws them.
+     */
+    fun prepare(doc: Long) {
+        val view = Store.library.viewFile(doc)
+        runCatching {
+            val source = PdfFile(Store.library.pdfFile(doc).readBytes())
+            val bytes = ByteArrayOutputStream()
+            if (PdfWriter(bytes).writeForDisplay(source)) view.writeBytes(bytes.toByteArray())
+        }.onFailure {
+            Log.w("ReaNotes", "annotations not drawn: $it")
+            view.delete()
+        }
     }
 
     /**
@@ -103,6 +127,7 @@ class PdfImport(private val activity: Activity, private val parent: Long, privat
                     }
                 }
             }
+            if (sizes.isSuccess && password == null) Pdf.prepare(doc)
             ui.post {
                 val pages = sizes.getOrNull()
                 when {

@@ -105,6 +105,8 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
     fun pageFile(pageId: Long) = File(pageDir, "$pageId.rnj")
 
     fun pdfFile(doc: Long) = File(pdfDir, "$doc.pdf")
+    /** A copy made only for showing a PDF, where one is needed. */
+    fun viewFile(doc: Long) = File(pdfDir, "$doc.view.pdf")
 
     @Synchronized fun password(doc: Long): String? = passwords[doc]
 
@@ -210,6 +212,7 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
         val used = entries.values.flatMap { it.pages }.mapNotNullTo(HashSet()) { it.pdf?.doc }
         pages.mapNotNull { it.pdf?.doc }.distinct().filter { it !in used }.forEach {
             pdfFile(it).delete()
+            viewFile(it).delete()
             if (passwords.remove(it) != null) save()
         }
     }
