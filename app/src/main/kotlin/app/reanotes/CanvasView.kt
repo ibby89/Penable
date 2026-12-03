@@ -112,12 +112,25 @@ class CanvasView(
     private var toEditor = false
     private val doubleTap by lazy { DoubleTap(context) }
     val text: TextTool
+    private val selection: PdfSelect
+    /** Rectangles to point out on pages, for search; [found] is the one being looked at. */
+    private var finds = mapOf<Long, List<RectF>>()
+    private var found: Pair<Long, RectF>? = null
+    /** A long press under way with the hand tool, and where it began. */
+    private var pressX = 0f
+    private var pressY = 0f
+    private var pressed = false
+    private val longPress = Runnable {
+        pressed = true
+        selection.press(pressX, pressY)
+    }
 
     init {
         setBackgroundColor(Color.rgb(0xE4, 0xE7, 0xEA))
         addView(page)
         addView(wet)
         text = TextTool(this)
+        selection = PdfSelect(this)
         wet.eagerInit()
         wet.addFinishedStrokesListener(object : InProgressStrokesFinishedListener {
             override fun onStrokesFinished(strokes: Map<InProgressStrokeId, Stroke>) {
@@ -158,6 +171,7 @@ class CanvasView(
     /** Lays out the notebook's pages, keeping the ink already loaded. */
     fun setPages(pages: List<Page>, show: Long? = null) {
         text.finish()
+        selection.clear()
         val loaded = sheets.associateBy { it.page.id }
         val width = pages.maxOf { it.width }
         var y = 0f
@@ -278,7 +292,7 @@ class CanvasView(
         val area = RectF()
         edit.removed.forEach { data -> items.remove(data)?.let { area.union(it.bounds) } }
         edit.added.forEach { data ->
-            val item = Item(data, data.toInk())
+            val item = data.toItem()
             items[data] = item
             area.union(item.bounds)
         }
@@ -317,6 +331,7 @@ class CanvasView(
         window()
         cache.invalidate(pageToView)
         text.layout()
+        selection.layout()
         page.invalidate()
     }
 
@@ -381,7 +396,7 @@ class CanvasView(
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
             val finger = ev.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER
-            toEditor = text.owns(ev.x, ev.y, finger, toolState.tool == Tool.TEXT)
+            toEditor = selection.owns(ev.x, ev.y) || text.owns(ev.x, ev.y, finger, toolState.tool == Tool.TEXT)
         }
         return !toEditor
     }
@@ -427,6 +442,7 @@ class CanvasView(
                     endPen(event, cancelled)
                 }
         }
+        if (selecting(event)) return true
         val tapped = doubleTap.feed(event)
         if (penPointer == -1 && !palmLock && !penNear && event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER) {
             fingerText(event)
@@ -437,6 +453,59 @@ class CanvasView(
         if (action == MotionEvent.ACTION_CANCEL) pull = 0f
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) released()
         return true
+    }
+
+    /**
+     * With the hand tool, pencil or finger: a long press selects PDF text and the
+     * handles stretch the selection. True when the event was used for that.
+     */
+    private fun selecting(event: MotionEvent): Boolean {
+        if (toolState.tool != Tool.HAND) {
+            selection.clear()
+            return false
+        }
+        val finger = event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER
+        // A palm resting beside the pencil selects nothing.
+        if (finger && (penNear || palmLock)) return false
+        val action = event.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) {
+            pressed = false
+            pressX = event.x
+            pressY = event.y
+            if (selection.grab(event.x, event.y)) return true
+            postDelayed(longPress, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+            return false
+        }
+        if (selection.dragging) {
+            if (action == MotionEvent.ACTION_MOVE) selection.drag(event.x, event.y)
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) selection.release()
+            return true
+        }
+        val moved = hypot(event.x - pressX, event.y - pressY) > touchSlop
+        if (action != MotionEvent.ACTION_MOVE || moved) {
+            removeCallbacks(longPress)
+            // A plain tap puts the selection away.
+            if (action == MotionEvent.ACTION_UP && !pressed && !moved) selection.clear()
+        }
+        // Once the press has selected, the rest of the gesture does not move the page.
+        if (pressed && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)) endPen(event, true)
+        return pressed
+    }
+
+    /** Points out search results; [current] is scrolled into view. */
+    fun showFinds(all: Map<Long, List<RectF>>, current: Pair<Long, RectF>?) {
+        finds = all
+        found = current
+        current?.let { (pageId, rect) ->
+            sheets.getOrNull(indexOf(pageId))?.let { sheet ->
+                val at = RectF(rect).apply { offset(sheet.area.left, sheet.area.top) }
+                if (!visible().contains(at)) {
+                    viewport.scrollTo(at.top - visible().height() / 3)
+                    updateMatrices()
+                }
+            }
+        }
+        page.invalidate()
     }
 
     private var fingerMoved = false
@@ -595,7 +664,7 @@ class CanvasView(
             if (!pieces.remove(data)) erased += data
             for (samples in remaining) {
                 val piece = StrokeData(nextId++, data.tool, data.color, data.size, samples, data.order)
-                val item = Item(piece, piece.toInk())
+                val item = piece.toItem()
                 items[piece] = item
                 pieces += piece
                 area.union(item.bounds)
@@ -658,6 +727,7 @@ class CanvasView(
             color = Color.rgb(0x50, 0x5A, 0x63)
         }
         private val clip = RectF()
+        private val wash = Paint()
 
         override fun onDraw(canvas: Canvas) {
             val seen = visible()
@@ -677,6 +747,20 @@ class CanvasView(
             canvas.clipRect(clip)
             cache.draw(canvas, pageToView)
             canvas.restore()
+            if (finds.isNotEmpty()) {
+                for (sheet in sheets) {
+                    val rects = finds[sheet.page.id] ?: continue
+                    canvas.save()
+                    canvas.concat(pageToView)
+                    canvas.translate(sheet.area.left, sheet.area.top)
+                    for (r in rects) {
+                        wash.color = if (found?.first == sheet.page.id && found?.second == r) 0x88FF9F1C.toInt() else 0x66FFD60A
+                        canvas.drawRect(r, wash)
+                    }
+                    canvas.restore()
+                }
+            }
+            selection.draw(canvas)
             text.draw(canvas)
             if (pull > 0) {
                 val text = if (pull > PULL_DP * density) R.string.release_to_add else R.string.pull_to_add

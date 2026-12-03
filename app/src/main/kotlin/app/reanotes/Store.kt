@@ -81,7 +81,7 @@ object Store {
             // Shaping is the slow part and each stroke is independent: use every core.
             val items = content?.let { c ->
                 PageItems(
-                    c.strokes.parallelStream().map { Item(it, it.toInk()) }.collect(Collectors.toList()),
+                    c.strokes.parallelStream().map { it.toItem() }.collect(Collectors.toList()),
                     c.texts.map(::TextItem),
                 )
             }

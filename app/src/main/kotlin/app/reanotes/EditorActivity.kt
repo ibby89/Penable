@@ -81,11 +81,33 @@ class EditorActivity : Activity() {
     }
 
     private var format: FormatBar? = null
-    private val back = Back(this) { canvas.text.finish() }
+    private val back = Back(this) {
+        if (canvas.text.editor != null) canvas.text.finish() else closeSearch()
+    }
+    private var search: Search? = null
+    private lateinit var titleArea: FrameLayout
+
+    private fun openSearch() {
+        canvas.text.finish()
+        val opened = Search(this, { Store.library.get(notebook)?.pages?.toList().orEmpty() }, canvas, ::closeSearch)
+        search = opened
+        titleArea.addView(opened.view, -1, -1)
+        back.set(true)
+        opened.start()
+    }
+
+    private fun closeSearch() {
+        search?.let {
+            it.stop()
+            titleArea.removeView(it.view)
+        }
+        search = null
+        back.set(canvas.text.editor != null)
+    }
 
     /** While typing, the tool row gives way to the formatting controls. */
     private fun showTextState(state: TextState?) {
-        back.set(state != null)
+        back.set(state != null || search != null)
         if (state == null) {
             if (format != null) {
                 format = null
@@ -226,7 +248,7 @@ class EditorActivity : Activity() {
     private fun buildScreen(): View {
         title = text("", 17f).apply {
             maxLines = 1
-            maxWidth = dp(240)
+            maxWidth = dp(200)
             ellipsize = TextUtils.TruncateAt.END
         }
         count = text("", 14f, MUTED).apply {
@@ -248,6 +270,7 @@ class EditorActivity : Activity() {
         }
         undo = button(R.drawable.ic_undo, R.string.undo) { step(false) }
         redo = button(R.drawable.ic_redo, R.string.redo) { step(true) }
+        bar.addView(button(R.drawable.ic_search, R.string.search) { openSearch() }, dp(48), dp(48))
         bookmark = button(R.drawable.ic_bookmark, R.string.bookmark) { toggleBookmark() }
         bar.addView(bookmark, dp(48), dp(48))
         bar.addView(undo, dp(48), dp(48))
@@ -277,7 +300,8 @@ class EditorActivity : Activity() {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(CHROME)
-            addView(bar, -1, dp(56))
+            titleArea = FrameLayout(context).apply { addView(bar, -1, -1) }
+            addView(titleArea, -1, dp(56))
             addView(tools, -1, dp(60))
             addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
             fitSystemBars(this@EditorActivity)

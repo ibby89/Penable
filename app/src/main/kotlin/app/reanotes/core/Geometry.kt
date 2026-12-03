@@ -11,12 +11,28 @@ fun StrokeData.hitBy(ax: Float, ay: Float, bx: Float, by: Float, radius: Float):
     if (maxOf(ax, bx) + radius < left || minOf(ax, bx) - radius > right ||
         maxOf(ay, by) + radius < top || minOf(ay, by) - radius > bottom
     ) return false
+    if (tool.isMark) {
+        return (0 until count - 1 step 2).any { i ->
+            touchesRect(ax, ay, bx, by, radius, x(i), y(i), x(i + 1), y(i + 1))
+        }
+    }
     val reach = radius + size / 2
     if (count == 1) return pointToSegment(x(0), y(0), ax, ay, bx, by) <= reach
     for (i in 1 until count) {
         if (segmentDistance(ax, ay, bx, by, x(i - 1), y(i - 1), x(i), y(i)) <= reach) return true
     }
     return false
+}
+
+private fun touchesRect(
+    ax: Float, ay: Float, bx: Float, by: Float, radius: Float,
+    left: Float, top: Float, right: Float, bottom: Float,
+): Boolean {
+    if (ax in left..right && ay in top..bottom) return true
+    return segmentDistance(ax, ay, bx, by, left, top, right, top) <= radius ||
+        segmentDistance(ax, ay, bx, by, left, bottom, right, bottom) <= radius ||
+        segmentDistance(ax, ay, bx, by, left, top, left, bottom) <= radius ||
+        segmentDistance(ax, ay, bx, by, right, top, right, bottom) <= radius
 }
 
 private fun pointToSegment(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float): Float {
@@ -51,6 +67,8 @@ private fun segmentDistance(
  */
 fun StrokeData.cut(ax: Float, ay: Float, bx: Float, by: Float, radius: Float): List<FloatArray>? {
     if (!hitBy(ax, ay, bx, by, radius)) return null
+    // A mark on text goes as a whole.
+    if (tool.isMark) return emptyList()
     // Reaching half a line width further puts the visible cut at the eraser's edge.
     val reach = radius + size / 2
     fun erased(x: Float, y: Float) = pointToSegment(x, y, ax, ay, bx, by) <= reach

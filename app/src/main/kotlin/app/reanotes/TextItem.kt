@@ -6,6 +6,7 @@ package app.reanotes
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.fonts.Font as FontFile
@@ -234,6 +235,24 @@ class TextItem(val box: TextBox) {
         val right = layout.getParagraphDirection(line) < 0
         val hit = if (right) u > innerWidth(box) - margin else u < margin
         return if (hit) paragraph else null
+    }
+
+    /** Where characters [range] of the text are, in page points, one rectangle a line. */
+    fun rects(range: IntRange): List<RectF> {
+        val first = layout.getLineForOffset(range.first)
+        val last = layout.getLineForOffset(range.last)
+        return (first..last).map { line ->
+            val path = Path()
+            layout.getSelectionPath(
+                maxOf(range.first, layout.getLineStart(line)), minOf(range.last + 1, layout.getLineEnd(line)), path,
+            )
+            val r = RectF().also {
+                @Suppress("DEPRECATION")
+                path.computeBounds(it, true)
+            }
+            r.offset(PAD_X.toFloat(), PAD_Y.toFloat())
+            RectF(r.left / UNITS, r.top / UNITS, r.right / UNITS, r.bottom / UNITS).apply { offset(box.x, box.y) }
+        }
     }
 
     /** The tile painter and the screen may both draw, and a layout is not thread safe. */

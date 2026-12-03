@@ -17,15 +17,37 @@ import android.os.Looper
 import androidx.ink.geometry.MutableVec
 import androidx.ink.strokes.Stroke
 import app.reanotes.core.StrokeData
+import app.reanotes.core.Tool
 import java.util.concurrent.Executors
 import kotlin.math.ceil
 
 /** A finished stroke ready to paint: its data and its filled outline in page coordinates. */
-class Item(val data: StrokeData, ink: Stroke) {
+class Item(val data: StrokeData, ink: Stroke?) {
     val path = Path()
     val bounds = RectF(data.left - 2, data.top - 2, data.right + 2, data.bottom + 2)
 
     init {
+        if (ink != null) outline(ink) else rectangles()
+    }
+
+    /** A mark on text: the whole line of it, or a rule under or through it. */
+    private fun rectangles() {
+        for (i in 0 until data.count - 1 step 2) {
+            val left = data.x(i)
+            val top = data.y(i)
+            val right = data.x(i + 1)
+            val bottom = data.y(i + 1)
+            val rule = maxOf(0.8f, (bottom - top) * 0.07f)
+            val (from, to) = when (data.tool) {
+                Tool.UNDERLINE -> bottom - rule to bottom
+                Tool.STRIKE_OUT -> (top + bottom - rule) / 2 to (top + bottom + rule) / 2
+                else -> top to bottom
+            }
+            path.addRect(left, from, right, to, Path.Direction.CW)
+        }
+    }
+
+    private fun outline(ink: Stroke) {
         val shape = ink.shape
         val v = MutableVec()
         for (group in 0 until shape.getRenderGroupCount()) {

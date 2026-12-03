@@ -49,7 +49,7 @@ object Thumbs {
             content.texts.forEach { TextItem(it).draw(canvas) }
             for (data in content.strokes) {
                 ink.color = data.color
-                canvas.drawPath(Item(data, data.toInk()).path, ink)
+                canvas.drawPath(data.toItem().path, ink)
             }
             ui.post {
                 cache.put(key, bitmap)

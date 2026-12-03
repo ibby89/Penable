@@ -4,7 +4,16 @@
 package app.reanotes.core
 
 /** Stored by position in journals and settings: only ever add at the end. */
-enum class Tool { PEN, HIGHLIGHTER, ERASER, HAND, TEXT }
+enum class Tool {
+    PEN, HIGHLIGHTER, ERASER, HAND, TEXT,
+    /**
+     * Marks on a PDF's own text. Stored as strokes whose samples come in pairs:
+     * the top left and bottom right corner of each rectangle of text.
+     */
+    TEXT_HIGHLIGHT, UNDERLINE, STRIKE_OUT;
+
+    val isMark get() = this == TEXT_HIGHLIGHT || this == UNDERLINE || this == STRIKE_OUT
+}
 
 /** Values stored per input sample: x, y, time (ms), pressure, tilt, orientation. */
 const val STRIDE = 6

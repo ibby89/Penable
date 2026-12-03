@@ -160,4 +160,13 @@
     <string name="password_needed">ملف PDF هذا محمي.</string>
     <string name="wrong_password">كلمة المرور غير صحيحة.</string>
     <string name="open">فتح</string>
+    <string name="highlight">تمييز</string>
+    <string name="strike_out">شطب</string>
+    <string name="select_needs_15">تحديد نص PDF يتطلب أندرويد ١٥ أو أحدث.</string>
+    <string name="search">بحث</string>
+    <string name="search_notebook">البحث في هذا الدفتر</string>
+    <string name="close_search">إغلاق البحث</string>
+    <string name="previous_result">النتيجة السابقة</string>
+    <string name="next_result">النتيجة التالية</string>
+    <string name="no_results">لا نتائج</string>
 </resources>

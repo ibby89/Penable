@@ -148,4 +148,13 @@
     <string name="password_needed">This PDF is protected.</string>
     <string name="wrong_password">That password did not work.</string>
     <string name="open">Open</string>
+    <string name="highlight">Highlight</string>
+    <string name="strike_out">Strike out</string>
+    <string name="select_needs_15">Selecting PDF text needs Android 15 or later.</string>
+    <string name="search">Search</string>
+    <string name="search_notebook">Search this notebook</string>
+    <string name="close_search">Close search</string>
+    <string name="previous_result">Previous result</string>
+    <string name="next_result">Next result</string>
+    <string name="no_results">No results</string>
 </resources>

@@ -43,6 +43,9 @@ fun Stroke.toData(id: Long): StrokeData {
     return StrokeData(id, tool, brush.colorIntArgb, brush.size, samples)
 }
 
+/** The paintable form of a stroke, or of a mark on text, which needs no ink engine. */
+fun StrokeData.toItem() = Item(this, if (tool.isMark) null else toInk())
+
 fun StrokeData.toInk(): Stroke {
     val batch = MutableStrokeInputBatch()
     for (i in 0 until count) {
