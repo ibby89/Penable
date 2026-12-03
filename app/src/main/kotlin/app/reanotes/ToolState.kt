@@ -4,7 +4,10 @@
 package app.reanotes
 
 import android.content.SharedPreferences
+import app.reanotes.core.ShapeKind
 import app.reanotes.core.Tool
+import kotlin.properties.ReadWriteProperty
+import kotlin.reflect.KProperty
 
 private const val PEN_INK = 0xFF17202A.toInt()
 
@@ -42,21 +45,14 @@ class ToolState(private val prefs: SharedPreferences) {
             0x66FFD60A to R.string.yellow,
             0x6634C759 to R.string.green,
             0x66FF5C8A to R.string.pink,
-        ) else listOf(
-            PEN_INK to R.string.black,
-            0xFF1D4E89.toInt() to R.string.blue,
-            0xFFB3261E.toInt() to R.string.red,
-            0xFF1E6B45.toInt() to R.string.green,
-            0xFF7A3E9D.toInt() to R.string.purple,
-            0xFF8A5300.toInt() to R.string.brown,
-        )
+        ) else inkColors
 
     var color: Int
         get() = prefs.getInt("color.${tool.name}", colors.first().first)
         set(value) = prefs.edit().putInt("color.${tool.name}", value).apply()
 
     var sizeStep: Int
-        get() = prefs.getInt("size.${tool.name}", if (tool == Tool.PEN) 2 else 1)
+        get() = prefs.getInt("size.${tool.name}", if (tool == Tool.PEN || tool == Tool.SHAPE) 2 else 1)
             .coerceIn(0, sizes.lastIndex)
         set(value) = prefs.edit().putInt("size.${tool.name}", value.coerceIn(0, sizes.lastIndex)).apply()
 
@@ -68,4 +64,32 @@ class ToolState(private val prefs: SharedPreferences) {
         set(value) = prefs.edit().putInt("pressure", value).apply()
 
     fun brush() = brushFor(tool, color, size)
+
+    /** The colours ink can be, whichever tool is selected. */
+    val inkColors: List<Pair<Int, Int>>
+        get() = listOf(
+            PEN_INK to R.string.black,
+            0xFF1D4E89.toInt() to R.string.blue,
+            0xFFB3261E.toInt() to R.string.red,
+            0xFF1E6B45.toInt() to R.string.green,
+            0xFF7A3E9D.toInt() to R.string.purple,
+            0xFF8A5300.toInt() to R.string.brown,
+        )
+
+    var shape: ShapeKind
+        get() = ShapeKind.entries.getOrElse(prefs.getInt("shape", 2)) { ShapeKind.RECTANGLE }
+        set(value) = prefs.edit().putInt("shape", value.ordinal).apply()
+    var shapeDashed by flag("shape.dashed", false)
+    var shapeFill by flag("shape.fill", false)
+    var lassoInk by flag("lasso.ink", true)
+    var lassoHighlighter by flag("lasso.highlighter", true)
+    var lassoText by flag("lasso.text", true)
+    var lassoRectangle by flag("lasso.rectangle", false)
+    var holdForShapes by flag("hold.shapes", true)
+
+    private fun flag(key: String, default: Boolean) = object : ReadWriteProperty<Any?, Boolean> {
+        override fun getValue(thisRef: Any?, property: KProperty<*>) = prefs.getBoolean(key, default)
+        override fun setValue(thisRef: Any?, property: KProperty<*>, value: Boolean) =
+            prefs.edit().putBoolean(key, value).apply()
+    }
 }

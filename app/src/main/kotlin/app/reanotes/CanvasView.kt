@@ -113,6 +113,11 @@ class CanvasView(
     private val doubleTap by lazy { DoubleTap(context) }
     val text: TextTool
     private val selection: PdfSelect
+    private val lasso: Lasso
+    private val shapes: ShapeDraw
+    /** The gesture in progress belongs to the lasso. */
+    private var lassoPointer = false
+    private var fingerOnLasso = false
     /** Rectangles to point out on pages, for search; [found] is the one being looked at. */
     private var finds = mapOf<Long, List<RectF>>()
     private var found: Pair<Long, RectF>? = null
@@ -131,6 +136,15 @@ class CanvasView(
         addView(wet)
         text = TextTool(this)
         selection = PdfSelect(this)
+        lasso = Lasso(this, toolState)
+        shapes = ShapeDraw(this, toolState)
+        shapes.onSnap = {
+            stroke?.let {
+                wetPages.remove(it)
+                wet.cancelStroke(it)
+            }
+            stroke = null
+        }
         wet.eagerInit()
         wet.addFinishedStrokesListener(object : InProgressStrokesFinishedListener {
             override fun onStrokesFinished(strokes: Map<InProgressStrokeId, Stroke>) {
@@ -172,6 +186,7 @@ class CanvasView(
     fun setPages(pages: List<Page>, show: Long? = null) {
         text.finish()
         selection.clear()
+        lasso.clear()
         val loaded = sheets.associateBy { it.page.id }
         val width = pages.maxOf { it.width }
         var y = 0f
@@ -307,7 +322,10 @@ class CanvasView(
     }
 
     /** True while a stroke or erase is under way; undo must wait. */
-    val busy get() = penPointer != -1
+    val busy get() = penPointer != -1 || lasso.busy
+
+    /** Puts away anything selected: the tool changed, or history is about to. */
+    fun deselect() = lasso.clear()
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         // Turning the tablet keeps the place in the notebook.
@@ -332,6 +350,7 @@ class CanvasView(
         cache.invalidate(pageToView)
         text.layout()
         selection.layout()
+        lasso.layout()
         page.invalidate()
     }
 
@@ -396,7 +415,7 @@ class CanvasView(
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
             val finger = ev.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER
-            toEditor = selection.owns(ev.x, ev.y) || text.owns(ev.x, ev.y, finger, toolState.tool == Tool.TEXT)
+            toEditor = selection.owns(ev.x, ev.y) || lasso.owns(ev.x, ev.y) || text.owns(ev.x, ev.y, finger, toolState.tool == Tool.TEXT)
         }
         return !toEditor
     }
@@ -424,6 +443,18 @@ class CanvasView(
             fingerOnText = finger && !penNear && toolState.tool == Tool.TEXT && text.grabs(event.x, event.y)
             if (finger && !penNear) {
                 if (toolState.tool == Tool.TEXT) text.down(event.x, event.y)
+            }
+            // A finger on the lasso's selection drags it instead of the page.
+            fingerOnLasso = finger && !penNear && toolState.tool == Tool.LASSO && lasso.grabs(event.x, event.y)
+        }
+        if (fingerOnLasso) {
+            // A second finger means the page was meant after all.
+            if (action == MotionEvent.ACTION_POINTER_DOWN) {
+                lasso.up(cancelled = true)
+                fingerOnLasso = false
+            } else {
+                lasso.touch(event, 0)
+                return true
             }
         }
         val index = event.actionIndex
@@ -562,6 +593,12 @@ class CanvasView(
         }
         // Writing elsewhere ends typing.
         text.finish()
+        if (strokeTool == Tool.LASSO) {
+            lassoPointer = true
+            lasso.down(event.getX(index), event.getY(index))
+            return
+        }
+        lasso.clear()
         val at = floatArrayOf(event.getX(index), event.getY(index)).also { viewToPage.mapPoints(it) }
         penSheet = sheets.firstOrNull { it.area.contains(at[0], at[1]) }
         // Nothing may be written beside a page, or on one whose ink is not here yet.
@@ -578,7 +615,10 @@ class CanvasView(
                 panX = event.getX(index)
                 panY = event.getY(index)
             }
-            Tool.TEXT -> {}
+            Tool.TEXT, Tool.LASSO -> {}
+            Tool.SHAPE -> penSheet?.let {
+                shapes.start(it, event.getX(index), event.getY(index), dragging = true, highlighter = false)
+            }
             else -> {
                 response = if (strokeTool == Tool.PEN) toolState.pressureResponse else 1
                 val sheet = penSheet ?: return
@@ -587,6 +627,10 @@ class CanvasView(
                     stroke = wet.startStroke(real, penPointer, toolState.brush(), toSheet, Matrix())
                         .also { wetPages[it] = sheet.page.id }
                 }
+                shapes.start(
+                    sheet, event.getX(index), event.getY(index),
+                    dragging = false, highlighter = strokeTool == Tool.HIGHLIGHTER,
+                )
             }
         }
     }
@@ -597,7 +641,15 @@ class CanvasView(
         val id = stroke
         if (textPointer) {
             text.move(event.getX(index), event.getY(index))
+        } else if (lassoPointer) {
+            lasso.move(event.getX(index), event.getY(index))
+        } else if (shapes.showing) {
+            shapes.move(event.getX(index), event.getY(index))
         } else if (id != null) {
+            for (h in 0 until event.historySize) {
+                shapes.move(event.getHistoricalX(index, h), event.getHistoricalY(index, h))
+            }
+            shapes.move(event.getX(index), event.getY(index))
             val predicted = predictor.predict()
             shaped(event) { real ->
                 if (predicted == null) wet.addToStroke(real, penPointer, id, null)
@@ -623,6 +675,11 @@ class CanvasView(
         if (textPointer) {
             textPointer = false
             text.up(cancelled)
+        } else if (lassoPointer) {
+            lassoPointer = false
+            lasso.up(cancelled)
+        } else if (shapes.end(cancelled)) {
+            // The shape has taken the ink's place.
         } else if (id != null) {
             if (cancelled) {
                 wetPages.remove(id)
@@ -761,6 +818,8 @@ class CanvasView(
                 }
             }
             selection.draw(canvas)
+            lasso.draw(canvas)
+            shapes.draw(canvas)
             text.draw(canvas)
             if (pull > 0) {
                 val text = if (pull > PULL_DP * density) R.string.release_to_add else R.string.pull_to_add

@@ -10,9 +10,16 @@ enum class Tool {
      * Marks on a PDF's own text. Stored as strokes whose samples come in pairs:
      * the top left and bottom right corner of each rectangle of text.
      */
-    TEXT_HIGHLIGHT, UNDERLINE, STRIKE_OUT;
+    TEXT_HIGHLIGHT, UNDERLINE, STRIKE_OUT,
+    /** Only chosen on the toolbar; never stored in a page. */
+    LASSO,
+    /** A neat shape: samples are the corners of a line of even width. */
+    SHAPE, SHAPE_DASHED,
+    /** The inside of a shape: samples are its corners. */
+    SHAPE_FILL;
 
     val isMark get() = this == TEXT_HIGHLIGHT || this == UNDERLINE || this == STRIKE_OUT
+    val isShape get() = this == SHAPE || this == SHAPE_DASHED || this == SHAPE_FILL
 }
 
 /** Values stored per input sample: x, y, time (ms), pressure, tilt, orientation. */

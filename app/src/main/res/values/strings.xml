@@ -178,4 +178,20 @@
     <string name="keep_original">Keep original: %1$s</string>
     <string name="high_quality">High quality: %1$s\nPictures at 220 dpi</string>
     <string name="compact">Compact: %1$s\nPictures at 150 dpi</string>
+    <string name="lasso">Lasso</string>
+    <string name="shapes">Shapes</string>
+    <string name="paste">Paste</string>
+    <string name="cut">Cut</string>
+    <string name="colour">Colour</string>
+    <string name="lasso_picks">Lasso picks</string>
+    <string name="ink">Ink</string>
+    <string name="text_boxes">Text boxes</string>
+    <string name="free_loop">Free loop</string>
+    <string name="shape_line">Line</string>
+    <string name="shape_arrow">Arrow</string>
+    <string name="shape_rectangle">Rectangle</string>
+    <string name="shape_ellipse">Ellipse</string>
+    <string name="shape_triangle">Triangle</string>
+    <string name="dashed">Dashed</string>
+    <string name="filled">Filled</string>
 </resources>

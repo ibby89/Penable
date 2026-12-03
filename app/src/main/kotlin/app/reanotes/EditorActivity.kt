@@ -26,6 +26,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import app.reanotes.core.Edit
 import app.reanotes.core.History
+import app.reanotes.core.ShapeKind
 import app.reanotes.core.Tool
 import app.reanotes.core.nearestPreset
 import java.util.Locale
@@ -324,6 +325,7 @@ class EditorActivity : Activity() {
             return
         }
         if (canvas.busy) return
+        canvas.deselect()
         val page = history.nextPage(redoing) ?: return
         // Bring the page into view first; the change is made once its ink is there.
         canvas.reveal(page)
@@ -364,6 +366,8 @@ class EditorActivity : Activity() {
             Triple(Tool.PEN, R.drawable.ic_pen, R.string.pen),
             Triple(Tool.HIGHLIGHTER, R.drawable.ic_highlighter, R.string.highlighter),
             Triple(Tool.ERASER, R.drawable.ic_eraser, R.string.eraser),
+            Triple(Tool.LASSO, R.drawable.ic_lasso, R.string.lasso),
+            Triple(Tool.SHAPE, R.drawable.ic_shapes, R.string.shapes),
             Triple(Tool.HAND, R.drawable.ic_hand, R.string.hand),
             Triple(Tool.TEXT, R.drawable.ic_text, R.string.text_box),
         )) {
@@ -371,17 +375,22 @@ class EditorActivity : Activity() {
                 // Tapping the tool you are already using opens its options.
                 if (toolState.tool == tool && (tool == Tool.PEN || tool == Tool.HIGHLIGHTER)) {
                     showOptions(anchor)
+                } else if (toolState.tool == tool && tool == Tool.LASSO) {
+                    showLassoOptions(anchor)
+                } else if (toolState.tool == tool && tool == Tool.SHAPE) {
+                    showShapeOptions(anchor)
                 } else {
                     canvas.text.finish()
+                    canvas.deselect()
                     toolState.tool = tool
                     rebuildTools()
                 }
             }
             select(view, toolState.tool == tool)
             toolButtons[tool] = view
-            tools.addView(view, dp(48), dp(48))
+            tools.addView(view, dp(44), dp(48))
         }
-        if (toolState.tool == Tool.HAND) return
+        if (toolState.tool == Tool.HAND || toolState.tool == Tool.LASSO) return
         if (toolState.tool == Tool.TEXT) {
             tools.addView(separator())
             tools.addView(text(getString(R.string.text_hint), 13f, MUTED).apply { maxWidth = dp(260) })
@@ -427,6 +436,79 @@ class EditorActivity : Activity() {
             }
             tools.addView(preset, dp(44), dp(44))
         }
+    }
+
+    private fun chip(label: Int, chosen: Boolean, onTap: () -> Unit) = text(getString(label), 14f).apply {
+        gravity = Gravity.CENTER
+        minWidth = dp(72)
+        minHeight = dp(44)
+        setPadding(dp(12), 0, dp(12), 0)
+        background = if (chosen) rounded(TINT, 12, ACCENT) else rounded(Color.WHITE, 12, LINE)
+        isSelected = chosen
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { onTap() }
+    }
+
+    /** A panel of rows of choices under a tool; [rows] is asked again after every tap. */
+    private fun showChoices(anchor: View, title: Int, rows: () -> List<List<Triple<Int, Boolean, () -> Unit>>>) {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            background = rounded(Color.WHITE, 20, LINE)
+        }
+        fun fill() {
+            panel.removeAllViews()
+            panel.addView(text(getString(title), 16f, INK, true))
+            for (row in rows()) {
+                val line = LinearLayout(this)
+                for ((label, chosen, tap) in row) {
+                    line.addView(
+                        chip(label, chosen) { tap(); fill() },
+                        LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) },
+                    )
+                }
+                panel.addView(line, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
+            }
+        }
+        fill()
+        popup = PopupWindow(panel, -2, -2, true).apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            elevation = dp(8).toFloat()
+            showAsDropDown(anchor)
+        }
+    }
+
+    private fun showLassoOptions(anchor: View) = showChoices(anchor, R.string.lasso_picks) {
+        listOf(
+            listOf(
+                Triple(R.string.ink, toolState.lassoInk) { toolState.lassoInk = !toolState.lassoInk },
+                Triple(R.string.highlighter, toolState.lassoHighlighter) {
+                    toolState.lassoHighlighter = !toolState.lassoHighlighter
+                },
+                Triple(R.string.text_boxes, toolState.lassoText) { toolState.lassoText = !toolState.lassoText },
+            ),
+            listOf(
+                Triple(R.string.free_loop, !toolState.lassoRectangle) { toolState.lassoRectangle = false },
+                Triple(R.string.shape_rectangle, toolState.lassoRectangle) { toolState.lassoRectangle = true },
+            ),
+        )
+    }
+
+    private fun showShapeOptions(anchor: View) = showChoices(anchor, R.string.shapes) {
+        fun kind(label: Int, kind: ShapeKind) = Triple(label, toolState.shape == kind) { toolState.shape = kind }
+        listOf(
+            listOf(
+                kind(R.string.shape_line, ShapeKind.LINE),
+                kind(R.string.shape_arrow, ShapeKind.ARROW),
+                kind(R.string.shape_rectangle, ShapeKind.RECTANGLE),
+            ),
+            listOf(kind(R.string.shape_ellipse, ShapeKind.ELLIPSE), kind(R.string.shape_triangle, ShapeKind.TRIANGLE)),
+            listOf(
+                Triple(R.string.dashed, toolState.shapeDashed) { toolState.shapeDashed = !toolState.shapeDashed },
+                Triple(R.string.filled, toolState.shapeFill) { toolState.shapeFill = !toolState.shapeFill },
+            ),
+        )
     }
 
     private fun millimetres() = String.format(Locale.getDefault(), "%.1f", toolState.size * PT_TO_MM)
@@ -527,7 +609,7 @@ class EditorActivity : Activity() {
             if (scroll == 0f) return true
             if (event.device?.name?.contains("Pencil") != true) {
                 canvas.scrollPage(scroll)
-            } else if (toolState.tool != Tool.HAND && toolState.tool != Tool.TEXT) {
+            } else if (toolState.tool != Tool.HAND && toolState.tool != Tool.TEXT && toolState.tool != Tool.LASSO) {
                 toolState.sizeStep += if (scroll > 0) 1 else -1
                 rebuildTools()
                 hud.text = if (toolState.tool == Tool.ERASER) {

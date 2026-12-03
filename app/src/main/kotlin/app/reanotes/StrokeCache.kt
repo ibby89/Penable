@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
@@ -22,13 +23,39 @@ import app.reanotes.core.Tool
 import java.util.concurrent.Executors
 import kotlin.math.ceil
 
+private const val FINE = 8f
+
 /** A finished stroke ready to paint: its data and its filled outline in page coordinates. */
 class Item(val data: StrokeData, ink: Stroke?) {
     val path = Path()
     val bounds = RectF(data.left - 2, data.top - 2, data.right + 2, data.bottom + 2)
 
     init {
-        if (ink != null) outline(ink) else rectangles()
+        when {
+            ink != null -> outline(ink)
+            data.tool.isShape -> shape()
+            else -> rectangles()
+        }
+    }
+
+    private fun shape() {
+        val line = FloatArray(data.count * 2) { if (it % 2 == 0) data.x(it / 2) else data.y(it / 2) }
+        if (data.tool == Tool.SHAPE_FILL) {
+            path.set(polyline(line))
+            return
+        }
+        // The line's filled outline, so that it is drawn and shared like any ink.
+        // Outlined at several times its size: at page size the curves come out coarse.
+        val pen = Paint().apply {
+            style = Paint.Style.STROKE
+            strokeWidth = data.size * FINE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            if (data.tool == Tool.SHAPE_DASHED) pathEffect = dashes(data.size * FINE)
+        }
+        val large = FloatArray(line.size) { line[it] * FINE }
+        pen.getFillPath(polyline(large), path)
+        path.transform(Matrix().apply { setScale(1 / FINE, 1 / FINE) })
     }
 
     /** A mark on text: the whole line of it, or a rule under or through it. */
@@ -62,6 +89,14 @@ class Item(val data: StrokeData, ink: Stroke?) {
         }
     }
 }
+
+fun polyline(line: FloatArray) = Path().apply {
+    moveTo(line[0], line[1])
+    for (i in 2 until line.size step 2) lineTo(line[i], line[i + 1])
+    if (line.size > 4 && line[0] == line[line.size - 2] && line[1] == line[line.size - 1]) close()
+}
+
+fun dashes(width: Float) = DashPathEffect(floatArrayOf(width * 3, width * 2.5f), 0f)
 
 /** Highlighting lies behind writing and typing; everything else is drawn over them. */
 val Tool.behind get() = this == Tool.HIGHLIGHTER || this == Tool.TEXT_HIGHLIGHT

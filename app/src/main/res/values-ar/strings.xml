@@ -190,4 +190,20 @@
     <string name="keep_original">إبقاء الأصل: %1$s</string>
     <string name="high_quality">جودة عالية: %1$s\nالصور بدقة 220 نقطة في البوصة</string>
     <string name="compact">مضغوط: %1$s\nالصور بدقة 150 نقطة في البوصة</string>
+    <string name="lasso">التحديد الحر</string>
+    <string name="shapes">الأشكال</string>
+    <string name="paste">لصق</string>
+    <string name="cut">قص</string>
+    <string name="colour">اللون</string>
+    <string name="lasso_picks">ما يحدده</string>
+    <string name="ink">الحبر</string>
+    <string name="text_boxes">مربعات النص</string>
+    <string name="free_loop">رسم حر</string>
+    <string name="shape_line">خط</string>
+    <string name="shape_arrow">سهم</string>
+    <string name="shape_rectangle">مستطيل</string>
+    <string name="shape_ellipse">بيضاوي</string>
+    <string name="shape_triangle">مثلث</string>
+    <string name="dashed">متقطع</string>
+    <string name="filled">معبأ</string>
 </resources>
