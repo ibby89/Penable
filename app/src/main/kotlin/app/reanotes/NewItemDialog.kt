@@ -29,7 +29,9 @@ class NewItemDialog(
     private val prefs = activity.getSharedPreferences("library", Activity.MODE_PRIVATE)
     private var folder = false
     private var cover = prefs.getInt("cover", 0).coerceIn(COVERS.indices)
-    private var paper = Paper.entries.getOrElse(prefs.getInt("paper", 1)) { Paper.RULED }
+    private var paper = Settings(activity).paper.takeIf { it >= 0 }.let { fixed ->
+        Paper.entries.getOrElse(fixed ?: prefs.getInt("paper", 1)) { Paper.RULED }
+    }
     private var size = PageSize.entries.getOrElse(prefs.getInt("size", 0)) { PageSize.A4 }
     private lateinit var name: EditText
     private lateinit var body: LinearLayout

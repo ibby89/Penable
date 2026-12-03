@@ -33,6 +33,7 @@ import app.reanotes.core.Viewport
 import app.reanotes.core.cut
 import app.reanotes.core.drawingOrder
 import app.reanotes.core.hitBy
+import app.reanotes.core.isScribble
 import java.util.TreeMap
 import kotlin.math.hypot
 
@@ -115,6 +116,12 @@ class CanvasView(
     private val selection: PdfSelect
     private val lasso: Lasso
     private val shapes: ShapeDraw
+    private val settings = Settings(context)
+    /** Where the nib is about to touch, and how wide it will be. */
+    private val nib = View(context).apply {
+        visibility = View.GONE
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
     /** The gesture in progress belongs to the lasso. */
     private var lassoPointer = false
     private var fingerOnLasso = false
@@ -134,6 +141,7 @@ class CanvasView(
         setBackgroundColor(Color.rgb(0xE4, 0xE7, 0xEA))
         addView(page)
         addView(wet)
+        addView(nib, LayoutParams(0, 0))
         text = TextTool(this)
         selection = PdfSelect(this)
         lasso = Lasso(this, toolState)
@@ -152,6 +160,7 @@ class CanvasView(
                     val pageId = wetPages.remove(id) ?: continue
                     val data = ink.toData(nextId++)
                     val sheet = sheets.firstOrNull { it.page.id == pageId }
+                    if (sheet != null && scratchedOut(sheet, data)) continue
                     val item = Item(data, ink)
                     sheet?.items?.let {
                         it[data] = item
@@ -163,6 +172,25 @@ class CanvasView(
                 wet.removeFinishedStrokes(strokes.keys)
             }
         })
+    }
+
+    /** Scratching back and forth over ink erases it, if that is switched on. */
+    private fun scratchedOut(sheet: Sheet, scribble: StrokeData): Boolean {
+        if (scribble.tool != Tool.PEN || !settings.scribbleErases) return false
+        val items = sheet.items ?: return false
+        val line = FloatArray(scribble.count * 2) { if (it % 2 == 0) scribble.x(it / 2) else scribble.y(it / 2) }
+        if (!isScribble(line)) return false
+        val under = items.keys.filter { data ->
+            !data.tool.isMark && (1 until scribble.count).any { i ->
+                data.hitBy(scribble.x(i - 1), scribble.y(i - 1), scribble.x(i), scribble.y(i), 1f)
+            }
+        }
+        // Over nothing, it is just ink.
+        if (under.isEmpty()) return false
+        val edit = Edit(emptyList(), under, sheet.page.id)
+        apply(edit)
+        onEdit(edit)
+        return true
     }
 
     private fun layers() = sheets.mapNotNull { s ->
@@ -423,13 +451,42 @@ class CanvasView(
     override fun onInterceptHoverEvent(event: MotionEvent): Boolean {
         if (event.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) {
             penNear = event.actionMasked != MotionEvent.ACTION_HOVER_EXIT
+            showNib(event)
         }
         return false
+    }
+
+    /** Moved without redrawing the page, so hovering costs next to nothing. */
+    private fun showNib(event: MotionEvent) {
+        val tool = toolState.tool
+        val width = when {
+            !penNear || !settings.hover -> 0f
+            tool == Tool.PEN || tool == Tool.HIGHLIGHTER -> toolState.size * viewport.scale
+            tool == Tool.ERASER -> toolState.eraserRadius * density * 2
+            else -> 0f
+        }
+        if (width <= 0f) {
+            nib.visibility = View.GONE
+            return
+        }
+        val size = maxOf(width, 3 * density).toInt()
+        if (nib.layoutParams.width != size || nib.tag != tool || nib.visibility != View.VISIBLE) {
+            nib.layoutParams = LayoutParams(size, size)
+            nib.tag = tool
+            nib.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                if (tool == Tool.ERASER) setStroke(density.toInt(), 0xFF505A63.toInt()) else setColor(toolState.color)
+            }
+            nib.visibility = View.VISIBLE
+        }
+        nib.translationX = event.x - size / 2f
+        nib.translationY = event.y - size / 2f
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         predictor.record(event)
+        nib.visibility = View.GONE
         val action = event.actionMasked
         if (action == MotionEvent.ACTION_DOWN) {
             // A new gesture: anything left over from a lost lift is abandoned.

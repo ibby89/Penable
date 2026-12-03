@@ -242,3 +242,54 @@ private fun simplify(points: FloatArray, tolerance: Float): List<Int> {
     split(0, last)
     return keep.toList()
 }
+
+/**
+ * Was this line (x,y pairs) a scratching out: back and forth several times over the
+ * same short stretch? Writing travels onwards as it goes, so it does not qualify.
+ */
+fun isScribble(points: FloatArray): Boolean {
+    val n = points.size / 2
+    if (n < 8) return false
+    var mx = 0f
+    var my = 0f
+    for (i in 0 until n) {
+        mx += points[i * 2]
+        my += points[i * 2 + 1]
+    }
+    mx /= n
+    my /= n
+    var xx = 0f
+    var yy = 0f
+    var xy = 0f
+    for (i in 0 until n) {
+        val x = points[i * 2] - mx
+        val y = points[i * 2 + 1] - my
+        xx += x * x
+        yy += y * y
+        xy += x * y
+    }
+    // Along the direction it spreads most.
+    val angle = 0.5f * atan2(2 * xy, xx - yy)
+    val along = FloatArray(n) { (points[it * 2] - mx) * cos(angle) + (points[it * 2 + 1] - my) * sin(angle) }
+    val span = along.max() - along.min()
+    if (span < 8f) return false
+    var travelled = 0f
+    for (i in 1 until n) travelled += abs(along[i] - along[i - 1])
+    // Turning points, ignoring tremor.
+    val swing = span * 0.4f
+    var turns = 0
+    var extreme = along[0]
+    var heading = 0
+    for (a in along) {
+        when {
+            heading >= 0 && a > extreme -> { extreme = a; heading = 1 }
+            heading <= 0 && a < extreme -> { extreme = a; heading = -1 }
+            abs(a - extreme) > swing -> {
+                turns++
+                heading = -heading
+                extreme = a
+            }
+        }
+    }
+    return turns >= 4 && travelled > span * 3.5f
+}

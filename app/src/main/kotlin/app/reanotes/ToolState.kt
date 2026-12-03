@@ -58,10 +58,9 @@ class ToolState(private val prefs: SharedPreferences) {
 
     val size get() = sizes[sizeStep]
 
-    /** 0 soft (full width with a light hand), 1 as the pencil reports it, 2 firm. */
-    var pressureResponse: Int
+    /** Set in Settings: it depends on the hand more than on the pen. */
+    val pressureResponse: Int
         get() = prefs.getInt("pressure", 1).coerceIn(0, 2)
-        set(value) = prefs.edit().putInt("pressure", value).apply()
 
     fun brush() = brushFor(tool, color, size)
 
@@ -85,8 +84,6 @@ class ToolState(private val prefs: SharedPreferences) {
     var lassoHighlighter by flag("lasso.highlighter", true)
     var lassoText by flag("lasso.text", true)
     var lassoRectangle by flag("lasso.rectangle", false)
-    var holdForShapes by flag("hold.shapes", true)
-
     private fun flag(key: String, default: Boolean) = object : ReadWriteProperty<Any?, Boolean> {
         override fun getValue(thisRef: Any?, property: KProperty<*>) = prefs.getBoolean(key, default)
         override fun setValue(thisRef: Any?, property: KProperty<*>, value: Boolean) =

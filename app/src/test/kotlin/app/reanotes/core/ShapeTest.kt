@@ -102,4 +102,11 @@ class ShapeTest {
         assertEquals(4f, grown.size, 0.001f)
         assertEquals(s.order, grown.order)
     }
+
+    @Test fun scribbles() {
+        assertTrue(isScribble(drawn(0f, 0f, 60f, 4f, 2f, 8f, 62f, 12f, 4f, 16f, 64f, 20f)))
+        assertFalse(isScribble(drawn(0f, 0f, 200f, 0f)))
+        assertFalse(isScribble(drawn(0f, 40f, 20f, 0f, 40f, 40f, 60f, 0f, 80f, 40f, 100f, 0f, 120f, 40f, 140f, 0f)))
+        assertFalse(isScribble(drawn(10f, 10f, 200f, 14f, 197f, 120f, 12f, 118f, 11f, 12f)))
+    }
 }

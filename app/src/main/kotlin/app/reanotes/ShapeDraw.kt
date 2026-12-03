@@ -50,6 +50,7 @@ private fun samples(line: FloatArray, spacing: Float): FloatArray {
  * shape tool. Nothing is stored until the pencil lifts.
  */
 class ShapeDraw(private val canvas: CanvasView, private val tool: ToolState) {
+    private val settings = Settings(canvas.context)
     private val slop = ViewConfiguration.get(canvas.context).scaledTouchSlop / 2f
 
     private var sheet: Sheet? = null
@@ -124,7 +125,7 @@ class ShapeDraw(private val canvas: CanvasView, private val tool: ToolState) {
             restX = x
             restY = y
             canvas.removeCallbacks(hold)
-            if (tool.holdForShapes) canvas.postDelayed(hold, HOLD_MS)
+            if (settings.holdForShapes) canvas.postDelayed(hold, HOLD_MS)
         }
     }
 

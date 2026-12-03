@@ -380,6 +380,7 @@ class LibraryActivity : Activity() {
             }
         }
         if (sidebar == null) icon(R.drawable.ic_trash, R.string.recently_deleted) { enter(BIN) }
+        icon(R.drawable.ic_settings, R.string.settings) { startActivity(Intent(this, SettingsActivity::class.java)) }
     }
 
     /** Choosing the current order again reverses it. */

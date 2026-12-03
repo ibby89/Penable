@@ -364,14 +364,15 @@ class TextTool(private val canvas: CanvasView) {
     private fun create(sheet: Sheet, x: Float, y: Float, width: Float?) {
         val page = sheet.page
         val w = width ?: minOf(NEW_WIDTH, maxOf(MIN_WIDTH * 2, page.width - x - 12))
-        val size = prefs.getFloat("size", 14f)
+        val settings = Settings(context)
+        val size = settings.textSize.takeIf { it > 0 }?.toFloat() ?: prefs.getFloat("size", 14f)
         // The tap lands in the middle of the first line.
         val top = (y - size * 0.7f - PAD_Y / UNITS).coerceAtLeast(0f)
         val left = x.coerceIn(0f, maxOf(0f, page.width - w))
         val rtl = context.resources.configuration.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL
         val box = TextBox(
             0, 0, if (rtl && width == null) (x - w).coerceAtLeast(0f) else left, top, w, "",
-            font = Font.entries.getOrElse(prefs.getInt("font", 0)) { Font.SANS },
+            font = Font.entries.getOrElse(settings.font.takeIf { it >= 0 } ?: prefs.getInt("font", 0)) { Font.SANS },
             size = size,
             color = prefs.getInt("color", INK),
             background = prefs.getInt("background", 0),

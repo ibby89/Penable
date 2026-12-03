@@ -4,6 +4,8 @@
 package app.reanotes
 
 import android.annotation.SuppressLint
+import android.app.AlertDialog
+import android.widget.EditText
 import android.app.Activity
 import android.content.Intent
 import android.text.TextUtils
@@ -213,13 +215,40 @@ class EditorActivity : Activity() {
                 }
                 true
             }
+            menu.add(R.string.rename).setOnMenuItemClickListener { rename(); true }
             menu.add(R.string.share_pdf).setOnMenuItemClickListener {
                 canvas.text.finish()
                 sharing.show(notebook, page.id)
                 true
             }
+            menu.add(R.string.settings).setOnMenuItemClickListener {
+                canvas.text.finish()
+                startActivity(Intent(this@EditorActivity, SettingsActivity::class.java))
+                true
+            }
             show()
         }
+    }
+
+    private fun rename() {
+        val book = Store.library.get(notebook) ?: return
+        val name = EditText(this).apply {
+            setSingleLine()
+            setText(book.name)
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+            selectAll()
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.rename)
+            .setView(FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(name) })
+            .setPositiveButton(R.string.rename) { _, _ ->
+                val value = name.text.toString().trim()
+                if (value.isNotEmpty()) Store.change({ rename(notebook, value) }) {
+                    canvas.currentPage?.let { showTitle(canvas.indexOf(it.id)) }
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     private val sharing by lazy { ShareSheet(this, SAVE_PDF) }
@@ -382,6 +411,7 @@ class EditorActivity : Activity() {
                 } else {
                     canvas.text.finish()
                     canvas.deselect()
+                    previousTool = toolState.tool
                     toolState.tool = tool
                     rebuildTools()
                 }
@@ -563,7 +593,6 @@ class EditorActivity : Activity() {
             addView(line, -1, dp(56))
             addView(label)
             addView(slider, -1, dp(48))
-            if (toolState.tool == Tool.PEN) addPressureControl(this)
             addView(TextView(context).apply { setText(R.string.ink_colour); setTextColor(INK) })
             addView(colors)
         }
@@ -574,31 +603,56 @@ class EditorActivity : Activity() {
         }
     }
 
-    private fun addPressureControl(panel: LinearLayout) {
-        val names = intArrayOf(R.string.pressure_soft, R.string.pressure_medium, R.string.pressure_firm)
-        fun text() = getString(R.string.pressure_value, getString(names[toolState.pressureResponse]))
-        val label = TextView(this).apply {
-            setTextColor(INK)
-            this.text = text()
+    private val settings by lazy { Settings(this) }
+    /** The tool to go back to, for a swipe set to change tools. */
+    private var previousTool = Tool.ERASER
+
+    /** What a swipe near the nib does is chosen in Settings. */
+    private fun swipe(by: Int) {
+        val tool = toolState.tool
+        val drawing = tool != Tool.HAND && tool != Tool.TEXT && tool != Tool.LASSO
+        val said = when (settings.swipe) {
+            Swipe.OFF -> return
+            Swipe.TOOL -> {
+                canvas.text.finish()
+                canvas.deselect()
+                toolState.tool = previousTool
+                previousTool = tool
+                toolName(toolState.tool)
+            }
+            Swipe.COLOUR -> {
+                if (!drawing || tool == Tool.ERASER) return
+                val colors = toolState.colors
+                val next = colors[Math.floorMod(colors.indexOfFirst { it.first == toolState.color } + by, colors.size)]
+                toolState.color = next.first
+                getString(next.second)
+            }
+            Swipe.SIZE -> {
+                if (!drawing) return
+                toolState.sizeStep += by
+                if (toolState.tool == Tool.ERASER) {
+                    getString(listOf(R.string.small_eraser, R.string.medium_eraser, R.string.large_eraser)[toolState.sizeStep])
+                } else getString(R.string.thickness_value, millimetres())
+            }
         }
-        val slider = SeekBar(this).apply {
-            max = names.lastIndex
-            progress = toolState.pressureResponse
-            contentDescription = getString(R.string.pressure)
-            progressTintList = ColorStateList.valueOf(ACCENT)
-            thumbTintList = ColorStateList.valueOf(ACCENT)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
-                    toolState.pressureResponse = value
-                    label.text = text()
-                }
-                override fun onStartTrackingTouch(bar: SeekBar) {}
-                override fun onStopTrackingTouch(bar: SeekBar) {}
-            })
-        }
-        panel.addView(label)
-        panel.addView(slider, -1, dp(48))
+        rebuildTools()
+        hud.text = said
+        hud.visibility = View.VISIBLE
+        hud.removeCallbacks(hideHud)
+        hud.postDelayed(hideHud, 1200)
     }
+
+    private fun toolName(tool: Tool) = getString(
+        when (tool) {
+            Tool.HIGHLIGHTER -> R.string.highlighter
+            Tool.ERASER -> R.string.eraser
+            Tool.LASSO -> R.string.lasso
+            Tool.SHAPE -> R.string.shapes
+            Tool.HAND -> R.string.hand
+            Tool.TEXT -> R.string.text_box
+            else -> R.string.pen
+        },
+    )
 
     /** The pencil's swipe arrives as a scroll from its own mouse device. */
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
@@ -609,16 +663,7 @@ class EditorActivity : Activity() {
             if (scroll == 0f) return true
             if (event.device?.name?.contains("Pencil") != true) {
                 canvas.scrollPage(scroll)
-            } else if (toolState.tool != Tool.HAND && toolState.tool != Tool.TEXT && toolState.tool != Tool.LASSO) {
-                toolState.sizeStep += if (scroll > 0) 1 else -1
-                rebuildTools()
-                hud.text = if (toolState.tool == Tool.ERASER) {
-                    getString(listOf(R.string.small_eraser, R.string.medium_eraser, R.string.large_eraser)[toolState.sizeStep])
-                } else getString(R.string.thickness_value, millimetres())
-                hud.visibility = View.VISIBLE
-                hud.removeCallbacks(hideHud)
-                hud.postDelayed(hideHud, 1200)
-            }
+            } else swipe(if (scroll > 0) 1 else -1)
             return true
         }
         return super.dispatchGenericMotionEvent(event)

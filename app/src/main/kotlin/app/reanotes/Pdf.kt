@@ -248,14 +248,22 @@ class PdfImport(private val activity: Activity, private val parent: Long, privat
     private fun offer(doc: Long, name: String, pages: List<Pair<Float, Float>>) {
         val file = Store.library.pdfFile(doc)
         var waiting: AlertDialog? = null
+        // Settled in Settings: only the copy wanted is made, and nothing is asked.
+        val always = Settings(activity).largeFiles
         ui.post {
-            if (!activity.isDestroyed) {
+            if (!activity.isDestroyed && always == LargeFiles.ASK) {
                 waiting = AlertDialog.Builder(activity).setTitle(name).setMessage(R.string.checking_size)
                     .setCancelable(false).show()
             }
         }
         val longest = pages.maxOf { maxOf(it.first, it.second) }
-        val copies = Shrink.Level.entries.map { level ->
+        val wanted = when (always) {
+            LargeFiles.ASK -> Shrink.Level.entries.toList()
+            LargeFiles.ORIGINAL -> emptyList()
+            LargeFiles.HIGH -> listOf(Shrink.Level.HIGH)
+            LargeFiles.COMPACT -> listOf(Shrink.Level.COMPACT)
+        }
+        val copies = wanted.map { level ->
             File(file.path + ".${level.name}").also { copy ->
                 runCatching { Shrink.write(file, copy, longest, level) }.onFailure {
                     Log.w("ReaNotes", "not reduced: $it")
@@ -273,6 +281,10 @@ class PdfImport(private val activity: Activity, private val parent: Long, privat
                 Pdf.prepare(doc)
                 ui.post { create(doc, name, pages, password, remaining) }
             }
+        }
+        if (always != LargeFiles.ASK) {
+            keep(choices.last())
+            return
         }
         ui.post {
             waiting?.dismiss()
