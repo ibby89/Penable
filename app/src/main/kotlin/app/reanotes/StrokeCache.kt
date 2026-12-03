@@ -41,7 +41,8 @@ class Item(val data: StrokeData, ink: Stroke) {
 }
 
 /** One page's ink and where the page sits in the column of pages. */
-class Layer(val area: RectF, val items: List<Item>)
+/** Text lies under the ink, so typed notes can be written over. */
+class Layer(val area: RectF, val items: List<Item>, val texts: List<TextItem> = emptyList())
 
 /**
  * Finished ink painted once into tiles covering a little more than the view.
@@ -164,7 +165,11 @@ class StrokeCache(private val snapshot: () -> List<Layer>, private val onReady: 
         // Each nearby stroke with its page; a stroke's bounds are relative to its page.
         val near = layers.filter { RectF.intersects(it.area, region) }.map { layer ->
             val local = RectF(region).apply { offset(-layer.area.left, -layer.area.top) }
-            layer to layer.items.filter { RectF.intersects(it.bounds, local) }
+            Layer(
+                layer.area,
+                layer.items.filter { RectF.intersects(it.bounds, local) },
+                layer.texts.filter { RectF.intersects(it.bounds, local) },
+            )
         }
 
         // Local objects: the UI thread and the worker may both be here.
@@ -176,10 +181,11 @@ class StrokeCache(private val snapshot: () -> List<Layer>, private val onReady: 
             if (!clip.intersect(pixels)) continue
             tileRegion.set(clip)
             toPage.mapRect(tileRegion)
-            val inTile = near.mapNotNull { (layer, items) ->
+            val inTile = near.mapNotNull { layer ->
                 val local = RectF(tileRegion).apply { offset(-layer.area.left, -layer.area.top) }
-                val hit = items.filter { RectF.intersects(it.bounds, local) }
-                if (hit.isEmpty()) null else layer to hit
+                val hit = layer.items.filter { RectF.intersects(it.bounds, local) }
+                val texts = layer.texts.filter { RectF.intersects(it.bounds, local) }
+                if (hit.isEmpty() && texts.isEmpty()) null else Layer(layer.area, hit, texts)
             }
             // Leaving an untouched blank tile alone spares re-uploading it.
             if (inTile.isEmpty() && tile.blank) continue
@@ -193,11 +199,12 @@ class StrokeCache(private val snapshot: () -> List<Layer>, private val onReady: 
             matrix.set(frame.pageToFrame)
             matrix.postTranslate(-tile.left.toFloat(), -tile.top.toFloat())
             canvas.setMatrix(matrix)
-            for ((layer, items) in inTile) {
+            for (layer in inTile) {
                 canvas.save()
                 canvas.translate(layer.area.left, layer.area.top)
                 canvas.clipRect(0f, 0f, layer.area.width(), layer.area.height())
-                for (item in items) {
+                for (text in layer.texts) text.draw(canvas)
+                for (item in layer.items) {
                     ink.color = item.data.color
                     canvas.drawPath(item.path, ink)
                 }

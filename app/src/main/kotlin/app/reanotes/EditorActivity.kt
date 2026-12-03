@@ -68,6 +68,8 @@ class EditorActivity : Activity() {
             edited = true
             refreshHistoryButtons()
         }
+        canvas.text.onState = { showTextState(it) }
+        canvas.text.onStyle = { showStyle() }
         canvas.onPage = { showTitle(it) }
         canvas.onAddPage = { addPage() }
         setContentView(buildScreen())
@@ -75,6 +77,40 @@ class EditorActivity : Activity() {
         rebuildTools()
         canvas.setPages(book.pages.toList(), book.lastPage)
         getSharedPreferences("library", MODE_PRIVATE).edit().putLong("open", notebook).apply()
+    }
+
+    private var format: FormatBar? = null
+    private val back = Back(this) { canvas.text.finish() }
+
+    /** While typing, the tool row gives way to the formatting controls. */
+    private fun showTextState(state: TextState?) {
+        back.set(state != null)
+        if (state == null) {
+            if (format != null) {
+                format = null
+                rebuildTools()
+            }
+        } else {
+            val bar = format ?: FormatBar(this, { canvas.text.editor }, ::showStyle).also {
+                format = it
+                tools.removeAllViews()
+                tools.addView(it.view, -1, -1)
+            }
+            bar.show(state)
+        }
+        refreshHistoryButtons()
+    }
+
+    private fun showStyle() {
+        val box = canvas.text.styleTarget() ?: return
+        StyleSheet(this, box, canvas.text.editor == null) { canvas.text.restyle(it) }.show()
+    }
+
+    @SuppressLint("GestureBackNavigation") // Back handles Android 13 and later.
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        @Suppress("DEPRECATION")
+        if (!back.handle()) super.onBackPressed()
     }
 
     private fun showTitle(index: Int) {
@@ -100,6 +136,7 @@ class EditorActivity : Activity() {
     }
 
     private fun openPages() {
+        canvas.text.finish()
         val here = canvas.currentPage?.id ?: 0
         @Suppress("DEPRECATION")
         startActivityForResult(
@@ -133,6 +170,8 @@ class EditorActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        // What is being typed is saved before the app can be closed.
+        if (notebook != 0L && ::canvas.isInitialized) canvas.text.finish()
         val page = canvas.takeIf { notebook != 0L && Store.library.get(notebook) != null }?.currentPage ?: return
         val changed = edited
         edited = false
@@ -220,6 +259,11 @@ class EditorActivity : Activity() {
     }
 
     private fun step(redoing: Boolean) {
+        // While typing, undo belongs to the text.
+        canvas.text.editor?.let {
+            it.onTextContextMenuItem(if (redoing) android.R.id.redo else android.R.id.undo)
+            return
+        }
         if (canvas.busy) return
         val page = history.nextPage(redoing) ?: return
         // Bring the page into view first; the change is made once its ink is there.
@@ -233,7 +277,8 @@ class EditorActivity : Activity() {
     }
 
     private fun refreshHistoryButtons() {
-        for ((button, enabled) in listOf(undo to history.canUndo, redo to history.canRedo)) {
+        val typing = canvas.text.editor != null
+        for ((button, enabled) in listOf(undo to (typing || history.canUndo), redo to (typing || history.canRedo))) {
             button.isEnabled = enabled
             button.alpha = if (enabled) 1f else 0.35f
         }
@@ -261,12 +306,14 @@ class EditorActivity : Activity() {
             Triple(Tool.HIGHLIGHTER, R.drawable.ic_highlighter, R.string.highlighter),
             Triple(Tool.ERASER, R.drawable.ic_eraser, R.string.eraser),
             Triple(Tool.HAND, R.drawable.ic_hand, R.string.hand),
+            Triple(Tool.TEXT, R.drawable.ic_text, R.string.text_box),
         )) {
             val view = button(icon, label) { anchor ->
                 // Tapping the tool you are already using opens its options.
                 if (toolState.tool == tool && (tool == Tool.PEN || tool == Tool.HIGHLIGHTER)) {
                     showOptions(anchor)
                 } else {
+                    canvas.text.finish()
                     toolState.tool = tool
                     rebuildTools()
                 }
@@ -276,6 +323,11 @@ class EditorActivity : Activity() {
             tools.addView(view, dp(48), dp(48))
         }
         if (toolState.tool == Tool.HAND) return
+        if (toolState.tool == Tool.TEXT) {
+            tools.addView(separator())
+            tools.addView(text(getString(R.string.text_hint), 13f, MUTED).apply { maxWidth = dp(260) })
+            return
+        }
 
         tools.addView(separator())
         val erasing = toolState.tool == Tool.ERASER
@@ -416,7 +468,7 @@ class EditorActivity : Activity() {
             if (scroll == 0f) return true
             if (event.device?.name?.contains("Pencil") != true) {
                 canvas.scrollPage(scroll)
-            } else if (toolState.tool != Tool.HAND) {
+            } else if (toolState.tool != Tool.HAND && toolState.tool != Tool.TEXT) {
                 toolState.sizeStep += if (scroll > 0) 1 else -1
                 rebuildTools()
                 hud.text = if (toolState.tool == Tool.ERASER) {
@@ -433,7 +485,7 @@ class EditorActivity : Activity() {
 
     @SuppressLint("GestureBackNavigation")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.isCtrlPressed && event.keyCode == KeyEvent.KEYCODE_Z) {
+        if (event.isCtrlPressed && canvas.text.editor == null && event.keyCode == KeyEvent.KEYCODE_Z) {
             if (event.action == KeyEvent.ACTION_DOWN) {
                 step(event.isShiftPressed)
             }

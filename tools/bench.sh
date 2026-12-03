@@ -28,7 +28,7 @@ $A install -r app/build/outputs/apk/bench/app-bench.apk >/dev/null || exit 1
 for n in ${*:-0 3000}; do
   echo "== $n strokes"
   $A shell am force-stop $P
-  $A shell am start -W -n $P/app.reanotes.SeedActivity --ei strokes $n >/dev/null
+  $A shell am start -W -n $P/app.reanotes.SeedActivity --ei strokes $n --ei texts ${TEXTS:-0} >/dev/null
   $A shell sleep 2
   $A shell am force-stop $P
   $A logcat -c

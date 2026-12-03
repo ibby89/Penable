@@ -4,7 +4,7 @@
 package app.reanotes.core
 
 /** Stored by position in journals and settings: only ever add at the end. */
-enum class Tool { PEN, HIGHLIGHTER, ERASER, HAND }
+enum class Tool { PEN, HIGHLIGHTER, ERASER, HAND, TEXT }
 
 /** Values stored per input sample: x, y, time (ms), pressure, tilt, orientation. */
 const val STRIDE = 6

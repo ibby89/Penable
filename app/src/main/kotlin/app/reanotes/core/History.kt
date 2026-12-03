@@ -4,8 +4,14 @@
 package app.reanotes.core
 
 /** One undoable edit. */
-class Edit(val added: List<StrokeData>, val removed: List<StrokeData>, val page: Long = 0) {
-    fun inverse() = Edit(removed, added, page)
+class Edit(
+    val added: List<StrokeData>,
+    val removed: List<StrokeData>,
+    val page: Long = 0,
+    val addedText: List<TextBox> = emptyList(),
+    val removedText: List<TextBox> = emptyList(),
+) {
+    fun inverse() = Edit(removed, added, page, removedText, addedText)
 }
 
 class History(private val limit: Int = 500) {

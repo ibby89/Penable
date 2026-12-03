@@ -16,8 +16,6 @@ import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
-import android.graphics.fonts.Font
-import android.graphics.fonts.FontFamily
 import android.os.Build
 import android.view.View
 import android.view.WindowInsets
@@ -25,7 +23,6 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.TextView
 import app.reanotes.core.Paper
-import java.io.File
 
 const val INK = 0xFF17202A.toInt()
 const val CHROME = 0xFFF1F3F4.toInt()
@@ -57,18 +54,9 @@ val PAPERS = listOf(
 
 fun Context.dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
-/** Noto Naskh Arabic for Arabic, where the device has it; Latin falls back to the system font. */
-val textFace: Typeface by lazy { naskh("Regular") ?: Typeface.DEFAULT }
-val boldFace: Typeface by lazy { naskh("Bold") ?: Typeface.DEFAULT_BOLD }
-
-private fun naskh(weight: String): Typeface? {
-    val file = File("/system/fonts/NotoNaskhArabicUI-$weight.ttf")
-    if (Build.VERSION.SDK_INT < 29 || !file.exists()) return null
-    return runCatching {
-        Typeface.CustomFallbackBuilder(FontFamily.Builder(Font.Builder(file).build()).build())
-            .setSystemFallback("sans-serif").build()
-    }.getOrNull()
-}
+/** Noto Naskh Arabic for Arabic; Latin falls back to the system font. */
+val textFace: Typeface get() = Fonts.naskh
+val boldFace: Typeface by lazy { Typeface.create(Fonts.naskh, Typeface.BOLD) }
 
 /** Whether the interface or [value] needs the Arabic face. */
 fun faceFor(value: CharSequence, bold: Boolean): Typeface =

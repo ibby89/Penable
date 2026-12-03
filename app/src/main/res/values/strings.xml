@@ -98,4 +98,35 @@
         <item quantity="other">%d days left</item>
     </plurals>
     <string name="just_now">Just now</string>
+    <string name="text_box">Text box</string>
+    <string name="text_hint">Tap the page to type. Tap a box to select it.</string>
+    <string name="edit">Edit</string>
+    <string name="copy">Copy</string>
+    <string name="style">Style</string>
+    <string name="none">None</string>
+    <string name="font">Font</string>
+    <string name="font_sans">Sans</string>
+    <string name="font_naskh">Naskh</string>
+    <string name="font_serif">Serif</string>
+    <string name="font_mono">Mono</string>
+    <string name="align_start">Align to start</string>
+    <string name="align_center">Centre</string>
+    <string name="align_end">Align to end</string>
+    <string name="alignment">Alignment</string>
+    <string name="text_colour">Text colour</string>
+    <string name="box_background">Box background</string>
+    <string name="bold">Bold</string>
+    <string name="italic">Italic</string>
+    <string name="underline">Underline</string>
+    <string name="smaller">Smaller text</string>
+    <string name="larger">Larger text</string>
+    <string name="bullets">Bulleted list</string>
+    <string name="numbering">Numbered list</string>
+    <string name="checklist">Checklist</string>
+    <string name="direction">Text direction</string>
+    <string name="dir_auto">Auto</string>
+    <string name="dir_rtl_short">RTL</string>
+    <string name="dir_ltr_short">LTR</string>
+    <string name="dir_rtl">Right to left</string>
+    <string name="dir_ltr">Left to right</string>
 </resources>

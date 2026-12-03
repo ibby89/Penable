@@ -27,9 +27,13 @@ import java.util.zip.CRC32
 class Journal(private val file: File) {
     private var out: FileOutputStream? = null
 
+    /** The page's text boxes by id, as read by the last [load]. */
+    val texts = TreeMap<Long, TextBox>()
+
     /** Strokes ordered by id, which is also their drawing order. */
     fun load(): TreeMap<Long, StrokeData> {
         close()
+        texts.clear()
         val strokes = TreeMap<Long, StrokeData>()
         if (!file.exists() || file.length() < 4) {
             rewrite(strokes.values)
@@ -67,7 +71,12 @@ class Journal(private val file: File) {
                 }
                 REMOVE -> repeat(input.readVar().toInt()) {
                     val id = input.readVar()
-                    if (strokes.remove(id) != null || packed.remove(id) != null) dead++
+                    if (strokes.remove(id) != null || packed.remove(id) != null || texts.remove(id) != null) dead++
+                }
+                TEXT -> {
+                    val id = input.readVar()
+                    val order = input.readVar()
+                    texts[id] = decodeText(id, order, input.readBytes())
                 }
                 else -> break
             }
@@ -82,7 +91,7 @@ class Journal(private val file: File) {
             return strokes
         }
         if (good < bytes.limit()) RandomAccessFile(file, "rw").use { it.setLength(good.toLong()) }
-        if (dead > COMPACT_AFTER && dead > strokes.size) rewrite(strokes.values)
+        if (dead > COMPACT_AFTER && dead > strokes.size + texts.size) rewrite(strokes.values)
         return strokes
     }
 
@@ -90,14 +99,19 @@ class Journal(private val file: File) {
         val buffer = ByteArrayOutputStream()
         // Additions first: a write cut short then leaves a duplicate, never a hole.
         edit.added.forEach { buffer.write(strokeRecord(it)) }
-        if (edit.removed.isNotEmpty()) {
+        edit.addedText.forEach { buffer.write(textRecord(it)) }
+        val removed = edit.removed.map { it.id } + edit.removedText.map { it.id }
+        if (removed.isNotEmpty()) {
             buffer.write(record { d ->
                 d.writeByte(REMOVE)
-                d.writeVar(edit.removed.size.toLong())
-                edit.removed.forEach { d.writeVar(it.id) }
+                d.writeVar(removed.size.toLong())
+                removed.forEach { d.writeVar(it) }
             })
         }
-        if (out == null && file.length() < 4) rewrite(emptyList())
+        if (out == null && file.length() < 4) {
+            texts.clear()
+            rewrite(emptyList())
+        }
         val stream = out ?: FileOutputStream(file, true).also { out = it }
         stream.write(buffer.toByteArray())
         stream.fd.sync()
@@ -114,6 +128,7 @@ class Journal(private val file: File) {
         FileOutputStream(temp).use { stream ->
             stream.write(ByteBuffer.allocate(4).putInt(MAGIC).array())
             strokes.forEach { stream.write(strokeRecord(it)) }
+            texts.values.forEach { stream.write(textRecord(it)) }
             stream.fd.sync()
         }
         move(temp, file)
@@ -132,6 +147,13 @@ class Journal(private val file: File) {
         d.writeFloat(s.size)
         d.writeVar(s.count.toLong())
         d.write(encodeSamples(s.samples))
+    }
+
+    private fun textRecord(box: TextBox) = record { d ->
+        d.writeByte(TEXT)
+        d.writeVar(box.id)
+        d.writeVar(box.order)
+        d.write(encodeText(box))
     }
 
     private fun readStroke(payload: ByteArray): StrokeData {
@@ -159,26 +181,6 @@ class Journal(private val file: File) {
         return StrokeData(id, tool, color, size, FloatArray(n) { d.readFloat() }, order)
     }
 
-    /** Seven bits per byte, low first. */
-    private fun DataOutputStream.writeVar(value: Long) {
-        var v = value
-        while (v and 0x7F.inv().toLong() != 0L) {
-            writeByte((v.toInt() and 0x7F) or 0x80)
-            v = v ushr 7
-        }
-        writeByte(v.toInt())
-    }
-
-    private fun DataInputStream.readVar(): Long {
-        var value = 0L
-        for (shift in 0 until 64 step 7) {
-            val b = readByte().toInt()
-            value = value or ((b and 0x7F).toLong() shl shift)
-            if (b >= 0) return value
-        }
-        throw IOException("bad number")
-    }
-
     private fun record(write: (DataOutputStream) -> Unit): ByteArray {
         val payload = ByteArrayOutputStream().also { write(DataOutputStream(it)) }.toByteArray()
         return ByteBuffer.allocate(8 + payload.size)
@@ -195,6 +197,7 @@ class Journal(private val file: File) {
         const val ADD_ORDERED_V1 = 3
         const val ADD = 4
         const val REMOVE = 5
+        const val TEXT = 6
         const val COMPACT_AFTER = 200
     }
 }

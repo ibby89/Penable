@@ -5,7 +5,13 @@ package app.reanotes
 
 import android.app.Activity
 import android.os.Bundle
+import app.reanotes.core.Align
 import app.reanotes.core.Edit
+import app.reanotes.core.Font
+import app.reanotes.core.ListKind
+import app.reanotes.core.Mark
+import app.reanotes.core.Span
+import app.reanotes.core.TextBox
 import app.reanotes.core.Journal
 import app.reanotes.core.Library
 import app.reanotes.core.PageSize
@@ -22,6 +28,7 @@ class SeedActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         check(packageName.endsWith(".bench"))
+        getSharedPreferences("tools", MODE_PRIVATE).edit().clear().commit()
         filesDir.listFiles()?.forEach { it.deleteRecursively() }
         val library = Library(filesDir)
         val book = library.createNotebook(ROOT, "Bench", 0, Paper.RULED, PageSize.A4)
@@ -43,10 +50,32 @@ class SeedActivity : Activity() {
         }
         Journal(library.pageFile(page)).apply {
             load()
-            append(Edit(strokes, emptyList()))
+            append(Edit(strokes, emptyList(), addedText = texts(intent.getIntExtra("texts", 0))))
             close()
         }
         getSharedPreferences("library", MODE_PRIVATE).edit().putLong("open", book.id).commit()
         finish()
+    }
+
+    /** Boxes in several scripts and directions, repeated to make [n]. */
+    private fun texts(n: Int): List<TextBox> {
+        val samples = listOf(
+            TextBox(0, 0, 0f, 0f, 260f,
+                "الاهتزاز المخمَّد\nتتناقص سعة الاهتزاز مع الزمن، ويُسمّى ذلك التخميد (damping).\nWhen damping is light, the period T = 2π/ω barely changes.\nمعامل الجودة Q = 25 في هذا المثال",
+                listOf(Span(0, 16, Mark.BOLD)), font = Font.NASKH),
+            TextBox(0, 0, 0f, 0f, 260f, "خطة المراجعة\nقراءة الفصل الرابع\nحل أسئلة Problem sheet 6\nShopping first\nثانياً",
+                lists = listOf(ListKind.NONE, ListKind.NUMBER, ListKind.NUMBER, ListKind.NUMBER, ListKind.CHECKED),
+                font = Font.NASKH, rtl = true, background = 0xFFFFF4C2.toInt()),
+            TextBox(0, 0, 0f, 0f, 260f, "עברית עם English\n中文与日本語のテキスト\nहिन्दी पाठ 😀\n\u200Fforced right to left.",
+                lists = listOf(ListKind.BULLET, ListKind.BULLET, ListKind.CHECK)),
+            TextBox(0, 0, 0f, 0f, 260f, "Serif, centred, italic and underlined words wrap onto further lines here.",
+                listOf(Span(15, 21, Mark.ITALIC), Span(26, 36, Mark.UNDERLINE), Span(37, 42, Mark.COLOR, 0xFFB3261E.toInt())),
+                font = Font.SERIF, align = Align.CENTER),
+        )
+        return (0 until n).map {
+            samples[it % samples.size].copy(
+                id = 100_000L + it, order = 100_000L + it, x = 20f + (it / 4 % 2) * 285, y = 30f + (it % 4) * 190 + (it / 8) * 6,
+            )
+        }
     }
 }

@@ -14,6 +14,8 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowInsets
+import android.os.Build
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.ink.authoring.InProgressStrokeId
@@ -23,6 +25,8 @@ import androidx.ink.strokes.Stroke
 import androidx.input.motionprediction.MotionEventPredictor
 import app.reanotes.core.Edit
 import app.reanotes.core.Page
+import app.reanotes.core.TextBox
+import app.reanotes.core.textOrder
 import app.reanotes.core.StrokeData
 import app.reanotes.core.Tool
 import app.reanotes.core.Viewport
@@ -35,8 +39,10 @@ import kotlin.math.hypot
 private const val GAP = 12f // between pages, in points
 
 /** A page in the column. [items] is null until its ink has been loaded. */
-private class Sheet(val page: Page, val area: RectF) {
+class Sheet(val page: Page, val area: RectF) {
     var items: TreeMap<StrokeData, Item>? = null
+    /** Filled together with [items]. */
+    var texts = TreeMap<TextBox, TextItem>(textOrder)
     var loading = false
 }
 
@@ -59,11 +65,13 @@ class CanvasView(
 
     private val density = resources.displayMetrics.density
     private val viewport = Viewport(595f, 842f, 12 * density)
-    private var sheets = listOf<Sheet>()
+    var sheets = listOf<Sheet>()
+        private set
     /** Only ever grows, so an undone stroke can never share an id with a new one. */
     private var nextId = 1L
-    private val pageToView = Matrix() // column coordinates to view
-    private val viewToPage = Matrix()
+    val pageToView = Matrix() // column coordinates to view
+    val viewToPage = Matrix()
+    val scale get() = viewport.scale
     private var current = -1
     private var openAt: Long? = null
     private var waiting: Pair<Long, () -> Unit>? = null
@@ -95,11 +103,20 @@ class CanvasView(
     private var focusX = 0f
     private var focusY = 0f
     private var spread = 0f
+    private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+    private var keyboard = 0
+    /** The gesture in progress is being used on text boxes. */
+    private var textPointer = false
+    private var fingerOnText = false
+    private var toEditor = false
+    private val doubleTap by lazy { DoubleTap(context) }
+    val text: TextTool
 
     init {
         setBackgroundColor(Color.rgb(0xE4, 0xE7, 0xEA))
         addView(page)
         addView(wet)
+        text = TextTool(this)
         wet.eagerInit()
         wet.addFinishedStrokesListener(object : InProgressStrokesFinishedListener {
             override fun onStrokesFinished(strokes: Map<InProgressStrokeId, Stroke>) {
@@ -120,9 +137,18 @@ class CanvasView(
         })
     }
 
-    private fun layers() = sheets.mapNotNull { s -> s.items?.let { Layer(s.area, it.values.toList()) } }
+    private fun layers() = sheets.mapNotNull { s ->
+        s.items?.let { Layer(s.area, it.values.toList(), s.texts.values.toList()) }
+    }
 
-    private fun changed(sheet: Sheet, area: RectF) {
+    fun newId() = nextId++
+
+    /** A change made to a page's text boxes. */
+    fun edited(edit: Edit) = onEdit(edit)
+
+    fun redraw() = page.invalidate()
+
+    fun changed(sheet: Sheet, area: RectF) {
         area.offset(sheet.area.left, sheet.area.top)
         cache.changed(area)
         page.invalidate()
@@ -130,13 +156,17 @@ class CanvasView(
 
     /** Lays out the notebook's pages, keeping the ink already loaded. */
     fun setPages(pages: List<Page>, show: Long? = null) {
+        text.finish()
         val loaded = sheets.associateBy { it.page.id }
         val width = pages.maxOf { it.size.width }
         var y = 0f
         sheets = pages.map { p ->
             val left = (width - p.size.width) / 2
             Sheet(p, RectF(left, y, left + p.size.width, y + p.size.height)).also { sheet ->
-                sheet.items = loaded[p.id]?.items
+                loaded[p.id]?.let {
+                    sheet.items = it.items
+                    sheet.texts = it.texts
+                }
                 y += p.size.height + GAP
             }
         }
@@ -179,7 +209,10 @@ class CanvasView(
         val last = sheets.indexOfLast { it.area.top < seen.bottom }.coerceAtLeast(first)
         for ((i, sheet) in sheets.withIndex()) {
             if (i < first - 1 || i > last + 1) {
-                if (i < first - 2 || i > last + 2) sheet.items = null
+                if ((i < first - 2 || i > last + 2) && sheet.page.id != text.editingPage) {
+                    sheet.items = null
+                    sheet.texts.clear()
+                }
                 continue
             }
             if (sheet.items != null || sheet.loading) continue
@@ -196,22 +229,26 @@ class CanvasView(
         }
     }
 
-    private fun loaded(pageId: Long, items: List<Item>?, started: Long) {
+    private fun loaded(pageId: Long, content: PageItems?, started: Long) {
         val sheet = sheets.firstOrNull { it.page.id == pageId } ?: return
         if (sheet.items != null) return
-        if (items == null) {
+        if (content == null) {
             // Left marked as loading, so it is not retried on every scroll and cannot be written on.
             Toast.makeText(context, R.string.load_failed, Toast.LENGTH_LONG).show()
             return
         }
         sheet.loading = false
         val map = TreeMap<StrokeData, Item>(drawingOrder)
-        items.forEach {
+        content.strokes.forEach {
             map[it.data] = it
             nextId = maxOf(nextId, it.data.id + 1)
         }
+        content.texts.forEach {
+            sheet.texts[it.box] = it
+            nextId = maxOf(nextId, it.box.id + 1)
+        }
         sheet.items = map
-        Log.i("ReaNotes", "loaded ${items.size} strokes in ${SystemClock.uptimeMillis() - started} ms")
+        Log.i("ReaNotes", "loaded ${content.texts.size} text boxes and ${content.strokes.size} strokes in ${SystemClock.uptimeMillis() - started} ms")
         cache.invalidate(pageToView)
         waiting?.takeIf { it.first == pageId }?.let {
             waiting = null
@@ -230,7 +267,14 @@ class CanvasView(
             items[data] = item
             area.union(item.bounds)
         }
+        edit.removedText.forEach { box -> sheet.texts.remove(box)?.let { area.union(it.bounds) } }
+        edit.addedText.forEach { box ->
+            val item = TextItem(box)
+            sheet.texts[box] = item
+            area.union(item.bounds)
+        }
         changed(sheet, area)
+        text.prune()
     }
 
     /** True while a stroke or erase is under way; undo must wait. */
@@ -257,10 +301,47 @@ class CanvasView(
         pageToView.invert(viewToPage)
         window()
         cache.invalidate(pageToView)
+        text.layout()
         page.invalidate()
     }
 
-    private val atEnd get() = viewport.offsetY + viewport.pageHeight * viewport.scale <= height - 11 * density
+    override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
+        keyboard = if (Build.VERSION.SDK_INT >= 30) insets.getInsets(WindowInsets.Type.ime()).bottom else 0
+        showCaret()
+        return super.onApplyWindowInsets(insets)
+    }
+
+    /** How much of this view the keyboard covers. */
+    private fun covered(): Int {
+        if (keyboard == 0) return 0
+        val at = IntArray(2).also { getLocationInWindow(it) }
+        return (at[1] + height - (rootView.height - keyboard)).coerceAtLeast(0)
+    }
+
+    /** Scrolls the cursor into the part of the page that can be seen. The page is never resized. */
+    fun showCaret() {
+        val editor = text.editor ?: return
+        val hidden = covered()
+        viewport.bottomInset = hidden.toFloat()
+        val line = editor.caretLine() ?: return updateMatrices()
+        val top = editor.translationY + line.first * editor.scaleY
+        val bottom = editor.translationY + line.last * editor.scaleY
+        val edge = 16 * density
+        val dy = when {
+            bottom > height - hidden - edge -> height - hidden - edge - bottom
+            top < edge -> edge - top
+            else -> 0f
+        }
+        if (dy != 0f) viewport.transform(0f, 0f, 1f, 0f, dy)
+        updateMatrices()
+    }
+
+    fun keyboardClosed() {
+        viewport.bottomInset = 0f
+        updateMatrices()
+    }
+
+    private val atEnd: Boolean get() = viewport.offsetY + viewport.pageHeight * viewport.scale <= height - 11 * density
 
     /** Pans, collecting any pull past the end of the last page. */
     private fun pan(x: Float, y: Float, factor: Float, dx: Float, dy: Float) {
@@ -281,7 +362,14 @@ class CanvasView(
         if (add) onAddPage()
     }
 
-    override fun onInterceptTouchEvent(ev: MotionEvent) = true
+    /** Touches go to the page, except those meant for the text editor or the selection's buttons. */
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            val finger = ev.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER
+            toEditor = text.owns(ev.x, ev.y, finger, toolState.tool == Tool.TEXT)
+        }
+        return !toEditor
+    }
 
     override fun onInterceptHoverEvent(event: MotionEvent): Boolean {
         if (event.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) {
@@ -299,7 +387,14 @@ class CanvasView(
             endPen(event, cancelled = true)
             palmLock = false
             fingers = 0
-            mayPull = atEnd
+            mayPull = atEnd && !text.active
+            textPointer = false
+            val finger = event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER
+            // A finger on the selected box drags it instead of the page.
+            fingerOnText = finger && !penNear && toolState.tool == Tool.TEXT && text.grabs(event.x, event.y)
+            if (finger && !penNear) {
+                if (toolState.tool == Tool.TEXT) text.down(event.x, event.y)
+            }
         }
         val index = event.actionIndex
         val type = event.getToolType(index)
@@ -317,10 +412,48 @@ class CanvasView(
                     endPen(event, cancelled)
                 }
         }
-        if (penPointer == -1 && !penNear && !palmLock) moveFingers(event) else fingers = 0
+        val tapped = doubleTap.feed(event)
+        if (penPointer == -1 && !palmLock && !penNear && event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER) {
+            fingerText(event)
+        }
+        // A double tap works even with the pencil held close by.
+        if (tapped && penPointer == -1) text.doubleTap(event.x, event.y)
+        if (penPointer == -1 && !penNear && !palmLock && !fingerOnText) moveFingers(event) else fingers = 0
         if (action == MotionEvent.ACTION_CANCEL) pull = 0f
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) released()
         return true
+    }
+
+    private var fingerMoved = false
+    private var fingerX = 0f
+    private var fingerY = 0f
+
+    /** With the text tool a finger taps and drags boxes; otherwise a tap just ends editing. */
+    private fun fingerText(event: MotionEvent) {
+        val textTool = toolState.tool == Tool.TEXT
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                fingerMoved = false
+                fingerX = event.x
+                fingerY = event.y
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (fingerOnText) text.up(cancelled = true)
+                fingerOnText = false
+                fingerMoved = true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (hypot(event.x - fingerX, event.y - fingerY) > touchSlop) fingerMoved = true
+                if (fingerOnText) text.move(event.x, event.y)
+            }
+            MotionEvent.ACTION_UP -> when {
+                fingerOnText -> text.up(cancelled = false)
+                fingerMoved -> {}
+                textTool -> text.up(cancelled = false)
+                else -> text.finish()
+            }
+            MotionEvent.ACTION_CANCEL -> if (fingerOnText) text.up(cancelled = true)
+        }
     }
 
     /** Passes the event on with the chosen pressure response applied. */
@@ -338,6 +471,13 @@ class CanvasView(
         val erasing = event.getToolType(index) == MotionEvent.TOOL_TYPE_ERASER ||
             event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0
         strokeTool = if (erasing) Tool.ERASER else toolState.tool
+        if (strokeTool == Tool.TEXT) {
+            textPointer = true
+            text.down(event.getX(index), event.getY(index))
+            return
+        }
+        // Writing elsewhere ends typing.
+        text.finish()
         val at = floatArrayOf(event.getX(index), event.getY(index)).also { viewToPage.mapPoints(it) }
         penSheet = sheets.firstOrNull { it.area.contains(at[0], at[1]) }
         // Nothing may be written beside a page, or on one whose ink is not here yet.
@@ -354,6 +494,7 @@ class CanvasView(
                 panX = event.getX(index)
                 panY = event.getY(index)
             }
+            Tool.TEXT -> {}
             else -> {
                 response = if (strokeTool == Tool.PEN) toolState.pressureResponse else 1
                 val sheet = penSheet ?: return
@@ -370,7 +511,9 @@ class CanvasView(
         val index = event.findPointerIndex(penPointer)
         if (index < 0) return
         val id = stroke
-        if (id != null) {
+        if (textPointer) {
+            text.move(event.getX(index), event.getY(index))
+        } else if (id != null) {
             val predicted = predictor.predict()
             shaped(event) { real ->
                 if (predicted == null) wet.addToStroke(real, penPointer, id, null)
@@ -393,7 +536,10 @@ class CanvasView(
     private fun endPen(event: MotionEvent, cancelled: Boolean) {
         if (penPointer == -1) return
         val id = stroke
-        if (id != null) {
+        if (textPointer) {
+            textPointer = false
+            text.up(cancelled)
+        } else if (id != null) {
             if (cancelled) {
                 wetPages.remove(id)
                 wet.cancelStroke(id, event)
@@ -515,6 +661,7 @@ class CanvasView(
             canvas.clipRect(clip)
             cache.draw(canvas, pageToView)
             canvas.restore()
+            text.draw(canvas)
             if (pull > 0) {
                 val text = if (pull > PULL_DP * density) R.string.release_to_add else R.string.pull_to_add
                 canvas.drawText(context.getString(text), width / 2f, height - 24 * density, hint)

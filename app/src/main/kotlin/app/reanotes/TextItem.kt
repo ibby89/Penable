@@ -1,0 +1,250 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+package app.reanotes
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.fonts.Font as FontFile
+import android.graphics.fonts.FontFamily
+import android.graphics.text.LineBreaker
+import android.text.Layout
+import android.text.Spannable
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
+import android.text.TextPaint
+import android.text.style.ForegroundColorSpan
+import android.text.style.LeadingMarginSpan
+import android.text.style.StyleSpan
+import android.text.style.UnderlineSpan
+import app.reanotes.core.Align
+import app.reanotes.core.Font
+import app.reanotes.core.ListKind
+import app.reanotes.core.Mark
+import app.reanotes.core.Span
+import app.reanotes.core.TextBox
+import app.reanotes.core.fitted
+import app.reanotes.core.listNumber
+import java.io.File
+
+/**
+ * Text is laid out in thirds of a point, in the page and in the editor alike, and
+ * scaled to the screen. One layout means a line never breaks differently when
+ * editing ends or the page is zoomed.
+ */
+const val UNITS = 3f
+const val PAD_X = 18 // layout units
+const val PAD_Y = 12
+
+object Fonts {
+    private lateinit var app: Context
+
+    fun open(context: Context) {
+        app = context.applicationContext
+    }
+
+    /** Bundled, so Arabic looks the same on every device. Other scripts use the system's fonts. */
+    private fun naskhFamily(vararg weights: String): Typeface = runCatching {
+        val files = weights.map { FontFile.Builder(app.assets, "fonts/NotoNaskhArabic-$it.ttf").build() }
+        val family = FontFamily.Builder(files.first())
+        files.drop(1).forEach { family.addFont(it) }
+        Typeface.CustomFallbackBuilder(family.build()).setSystemFallback("sans-serif").build()
+    }.getOrDefault(Typeface.DEFAULT)
+
+    val naskh by lazy { naskhFamily("Regular", "Bold") }
+
+    /**
+     * Some systems (ColorOS among them) answer "serif" with their sans face, so
+     * Android's own serif files are used directly where they exist.
+     */
+    private val serif by lazy {
+        runCatching {
+            val files = listOf("Regular", "Bold", "Italic", "BoldItalic")
+                .map { FontFile.Builder(File("/system/fonts/NotoSerif-$it.ttf")).build() }
+            val family = FontFamily.Builder(files.first())
+            files.drop(1).forEach { family.addFont(it) }
+            Typeface.CustomFallbackBuilder(family.build()).setSystemFallback("serif").build()
+        }.getOrDefault(Typeface.SERIF)
+    }
+
+    private val mono by lazy {
+        val file = File("/system/fonts/DroidSansMono.ttf")
+        runCatching {
+            Typeface.CustomFallbackBuilder(FontFamily.Builder(FontFile.Builder(file).build()).build())
+                .setSystemFallback("monospace").build()
+        }.getOrDefault(Typeface.MONOSPACE)
+    }
+
+    fun face(font: Font): Typeface = when (font) {
+        Font.SANS -> Typeface.SANS_SERIF
+        Font.NASKH -> naskh
+        Font.SERIF -> serif
+        Font.MONO -> mono
+    }
+}
+
+class BoldSpan : StyleSpan(Typeface.BOLD)
+class ItalicSpan : StyleSpan(Typeface.ITALIC)
+class UnderSpan : UnderlineSpan()
+class ColorSpan(color: Int) : ForegroundColorSpan(color)
+
+fun spanFor(mark: Mark, value: Int): Any = when (mark) {
+    Mark.BOLD -> BoldSpan()
+    Mark.ITALIC -> ItalicSpan()
+    Mark.UNDERLINE -> UnderSpan()
+    Mark.COLOR -> ColorSpan(value)
+}
+
+/** Our own character styles on [text]; anything else (the keyboard's, say) is ignored. */
+fun marksIn(text: Spanned): List<Span> = text.getSpans(0, text.length, Any::class.java).mapNotNull {
+    val start = text.getSpanStart(it)
+    val end = text.getSpanEnd(it)
+    when (it) {
+        is BoldSpan -> Span(start, end, Mark.BOLD)
+        is ItalicSpan -> Span(start, end, Mark.ITALIC)
+        is UnderSpan -> Span(start, end, Mark.UNDERLINE)
+        is ColorSpan -> Span(start, end, Mark.COLOR, it.foregroundColor)
+        else -> null
+    }
+}
+
+fun applyMarks(text: Spannable, spans: List<Span>) {
+    text.getSpans(0, text.length, Any::class.java)
+        .filter { it is BoldSpan || it is ItalicSpan || it is UnderSpan || it is ColorSpan }
+        .forEach { text.removeSpan(it) }
+    for (s in spans) {
+        // Typing at the end of a styled word carries the style on.
+        text.setSpan(spanFor(s.mark, s.value), s.start, s.end, Spanned.SPAN_EXCLUSIVE_INCLUSIVE)
+    }
+}
+
+/**
+ * The bullet, number or tick box beside a paragraph. The layout gives the side:
+ * [dir] is -1 for a right-to-left paragraph, so lists mirror in any language.
+ */
+class ListSpan(private val kind: ListKind, private val number: Int, private val size: Float) : LeadingMarginSpan {
+    val indent = (size * 1.6f).toInt()
+
+    override fun getLeadingMargin(first: Boolean) = indent
+
+    override fun drawLeadingMargin(
+        c: Canvas, p: Paint, x: Int, dir: Int, top: Int, baseline: Int, bottom: Int,
+        text: CharSequence, start: Int, end: Int, first: Boolean, layout: Layout?,
+    ) {
+        if (text !is Spanned || text.getSpanStart(this) != start) return
+        val centre = x + dir * indent / 2f
+        val middle = baseline - size * 0.35f
+        val style = p.style
+        val width = p.strokeWidth
+        when (kind) {
+            ListKind.BULLET -> c.drawCircle(centre, middle, size * 0.16f, p)
+            ListKind.NUMBER -> {
+                val label = "$number."
+                val half = p.measureText(label) / 2
+                c.drawTextRun(label, 0, label.length, 0, label.length, centre - half, baseline.toFloat(), dir < 0, p)
+            }
+            ListKind.CHECK, ListKind.CHECKED -> {
+                val r = size * 0.36f
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = size * 0.09f
+                c.drawRoundRect(centre - r, middle - r, centre + r, middle + r, r / 3, r / 3, p)
+                if (kind == ListKind.CHECKED) {
+                    c.drawLine(centre - r * 0.55f, middle, centre - r * 0.1f, middle + r * 0.45f, p)
+                    c.drawLine(centre - r * 0.1f, middle + r * 0.45f, centre + r * 0.6f, middle - r * 0.45f, p)
+                }
+            }
+            ListKind.NONE -> {}
+        }
+        p.style = style
+        p.strokeWidth = width
+    }
+}
+
+/** Puts one list span on each listed paragraph. [size] is the text size in layout units. */
+fun applyLists(text: Spannable, lists: List<ListKind>, size: Float) {
+    text.getSpans(0, text.length, ListSpan::class.java).forEach { text.removeSpan(it) }
+    val kinds = fitted(lists, text)
+    var start = 0
+    for ((i, kind) in kinds.withIndex()) {
+        val newline = text.indexOf('\n', start)
+        val end = if (newline < 0) text.length else newline + 1
+        // Android would give an empty last line's span to the line above instead.
+        if (kind != ListKind.NONE && start < end) {
+            text.setSpan(ListSpan(kind, listNumber(kinds, i), size), start, end, Spanned.SPAN_INCLUSIVE_EXCLUSIVE)
+        }
+        start = end
+    }
+}
+
+fun styled(box: TextBox) = SpannableStringBuilder(box.text).also {
+    applyMarks(it, box.spans)
+    applyLists(it, box.lists, box.size * UNITS)
+}
+
+fun textPaint(box: TextBox) = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
+    textSize = box.size * UNITS
+    typeface = Fonts.face(box.font)
+    color = box.color
+}
+
+/** Paragraph direction from its first strong character, by the Unicode rules. */
+fun directionOf(box: TextBox) =
+    if (box.rtl) TextDirectionHeuristics.FIRSTSTRONG_RTL else TextDirectionHeuristics.FIRSTSTRONG_LTR
+
+fun alignmentOf(box: TextBox) = when (box.align) {
+    Align.START -> Layout.Alignment.ALIGN_NORMAL
+    Align.CENTER -> Layout.Alignment.ALIGN_CENTER
+    Align.END -> Layout.Alignment.ALIGN_OPPOSITE
+}
+
+fun innerWidth(box: TextBox) = maxOf(1, (box.width * UNITS).toInt() - 2 * PAD_X)
+
+/** A text box laid out and ready to paint, in page coordinates. */
+class TextItem(val box: TextBox) {
+    private val text = styled(box)
+    private val layout: StaticLayout = StaticLayout.Builder
+        .obtain(text, 0, text.length, textPaint(box), innerWidth(box))
+        .setTextDirection(directionOf(box))
+        .setAlignment(alignmentOf(box))
+        .setIncludePad(false)
+        .setUseLineSpacingFromFallbacks(true)
+        .setBreakStrategy(LineBreaker.BREAK_STRATEGY_SIMPLE)
+        .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
+        .build()
+    val bounds = RectF(box.x, box.y, box.x + box.width, box.y + (layout.height + 2 * PAD_Y) / UNITS)
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = box.background }
+
+    /** The paragraph whose tick box is at page position (x, y), if any. */
+    fun checkboxAt(x: Float, y: Float): Int? {
+        val u = (x - box.x) * UNITS - PAD_X
+        val v = (y - box.y) * UNITS - PAD_Y
+        if (v < 0 || v >= layout.height) return null
+        val line = layout.getLineForVertical(v.toInt())
+        val start = layout.getLineStart(line)
+        if (start > 0 && box.text[start - 1] != '\n') return null
+        val paragraph = box.text.take(start).count { it == '\n' }
+        val kind = box.lists.getOrNull(paragraph)
+        if (kind != ListKind.CHECK && kind != ListKind.CHECKED) return null
+        val margin = box.size * UNITS * 1.6f
+        val right = layout.getParagraphDirection(line) < 0
+        val hit = if (right) u > innerWidth(box) - margin else u < margin
+        return if (hit) paragraph else null
+    }
+
+    /** The tile painter and the screen may both draw, and a layout is not thread safe. */
+    @Synchronized
+    fun draw(canvas: Canvas) {
+        if (box.background != 0) canvas.drawRoundRect(bounds, 4f, 4f, fill)
+        canvas.save()
+        canvas.translate(box.x, box.y)
+        canvas.scale(1 / UNITS, 1 / UNITS)
+        canvas.translate(PAD_X.toFloat(), PAD_Y.toFloat())
+        layout.draw(canvas)
+        canvas.restore()
+    }
+}

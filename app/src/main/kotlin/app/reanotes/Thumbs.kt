@@ -28,15 +28,16 @@ object Thumbs {
         view.tag = key
         view.setImageBitmap(cache.get(key))
         if (cache.get(key) != null) return
-        Store.read(page.id, painter) { strokes ->
-            if (strokes == null || view.tag != key) return@read
+        Store.read(page.id, painter) { content ->
+            if (content == null || view.tag != key) return@read
             val scale = width / page.size.width
             val bitmap = Bitmap.createBitmap(width, (page.size.height * scale).toInt(), Bitmap.Config.RGB_565)
             val canvas = Canvas(bitmap)
             canvas.scale(scale, scale)
             PaperDrawing().draw(canvas, page)
             val ink = Paint(Paint.ANTI_ALIAS_FLAG)
-            for (data in strokes) {
+            content.texts.forEach { TextItem(it).draw(canvas) }
+            for (data in content.strokes) {
                 ink.color = data.color
                 canvas.drawPath(Item(data, data.toInk()).path, ink)
             }

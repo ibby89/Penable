@@ -16,6 +16,12 @@ class Viewport(pageWidth: Float, pageHeight: Float, private val margin: Float = 
         private set
     var offsetY = 0f
         private set
+    /** Height at the bottom of the view that is hidden, by the keyboard, and may be scrolled past. */
+    var bottomInset = 0f
+        set(value) {
+            field = value
+            clamp()
+        }
     private var width = 0f
     private var height = 0f
     private var fit = 1f
@@ -68,13 +74,15 @@ class Viewport(pageWidth: Float, pageHeight: Float, private val margin: Float = 
 
     private fun clamp() {
         offsetX = clampAxis(offsetX, pageWidth * scale, width)
-        offsetY = clampAxis(offsetY, pageHeight * scale, height)
+        offsetY = clampAxis(offsetY, pageHeight * scale, height, bottomInset)
     }
 
     /** A page smaller than the view is centred; a larger one cannot leave a gap beyond the margin. */
-    private fun clampAxis(offset: Float, page: Float, view: Float) =
-        if (page + 2 * margin <= view) (view - page) / 2
-        else offset.coerceIn(view - page - margin, margin)
+    private fun clampAxis(offset: Float, page: Float, view: Float, extra: Float = 0f) =
+        if (page + 2 * margin <= view) {
+            val centred = (view - page) / 2
+            offset.coerceIn(centred - extra, centred)
+        } else offset.coerceIn(view - page - margin - extra, margin)
 
     private companion object {
         const val MIN_ZOOM = 0.5f

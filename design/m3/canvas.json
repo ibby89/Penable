@@ -1,0 +1,111 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-03T18:00:00Z"
+ },
+ "title": "ReaNotes M3: Text boxes",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 755,
+   "h": 1133,
+   "title": "1. Typing"
+  },
+  "Selected.dc.html": {
+   "x": 835,
+   "y": 0,
+   "w": 755,
+   "h": 1133,
+   "title": "2. Select, move, resize"
+  },
+  "Bidi.dc.html": {
+   "x": 1670,
+   "y": 0,
+   "w": 755,
+   "h": 1133,
+   "title": "3. Arabic and English together"
+  },
+  "Style.dc.html": {
+   "x": 0,
+   "y": 1533,
+   "w": 755,
+   "h": 1133,
+   "title": "4. All style options"
+  },
+  "Lists.dc.html": {
+   "x": 835,
+   "y": 1533,
+   "w": 755,
+   "h": 1133,
+   "title": "5. Lists, and ink over text"
+  },
+  "Arabic.dc.html": {
+   "x": 1670,
+   "y": 1533,
+   "w": 755,
+   "h": 1133,
+   "title": "6. Arabic interface"
+  },
+  "Landscape.dc.html": {
+   "x": 0,
+   "y": 3066,
+   "w": 1133,
+   "h": 755,
+   "title": "7. Landscape with keyboard"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Selected.dc.html",
+  "Bidi.dc.html",
+  "Style.dc.html",
+  "Lists.dc.html",
+  "Arabic.dc.html",
+  "Landscape.dc.html"
+ ],
+ "notes": {
+  "a": {
+   "x": 0,
+   "y": 1193,
+   "w": 360,
+   "text": "Choose Text, then tap with finger or Pencil to start typing. Drag instead to set the box width. Height grows by itself. An empty box disappears.\n\nQ1: should a finger tap on existing text also edit it while a pen tool is selected? Proposal: no, so palms never open the keyboard."
+  },
+  "b": {
+   "x": 835,
+   "y": 1193,
+   "w": 360,
+   "text": "Drag the box to move it. The two side handles change the width and the text re-wraps. Moves and edits are all undoable."
+  },
+  "c": {
+   "x": 1670,
+   "y": 1193,
+   "w": 360,
+   "text": "Each paragraph takes its own direction from its first letter, and can be forced. Bold, italic, underline and colour apply to selected words; font, size and background apply as shown.\n\nQ2: Arabic is shown in Noto Naskh. Proposal: build it into the app (+about 230 KB) so notes look the same on every device and in PDF export."
+  },
+  "d": {
+   "x": 0,
+   "y": 2726,
+   "w": 360,
+   "text": "Q3: four fonts, all built on open licences. Is that enough for now, or do you want to import your own fonts later?"
+  },
+  "e": {
+   "x": 835,
+   "y": 2726,
+   "w": 360,
+   "text": "Ink and highlighter always sit above text, so you can annotate typed notes. The eraser removes ink only; text is deleted from its box.\n\nQ4: are bullet, numbered and check lists right for this milestone?"
+  },
+  "f": {
+   "x": 1670,
+   "y": 2726,
+   "w": 360,
+   "text": "Please check the Arabic wording and how the bar mirrors."
+  }
+ },
+ "designSystems": []
+}

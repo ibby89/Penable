@@ -110,4 +110,35 @@
         <item quantity="other">باقٍ: %d يوم</item>
     </plurals>
     <string name="just_now">الآن</string>
+    <string name="text_box">مربع نص</string>
+    <string name="text_hint">اضغط على الصفحة للكتابة، أو على مربع لتحديده.</string>
+    <string name="edit">تعديل</string>
+    <string name="copy">نسخ</string>
+    <string name="style">التنسيق</string>
+    <string name="none">بدون</string>
+    <string name="font">الخط</string>
+    <string name="font_sans">بلا زوائد</string>
+    <string name="font_naskh">نسخ</string>
+    <string name="font_serif">بزوائد</string>
+    <string name="font_mono">ثابت العرض</string>
+    <string name="align_start">محاذاة للبداية</string>
+    <string name="align_center">توسيط</string>
+    <string name="align_end">محاذاة للنهاية</string>
+    <string name="alignment">المحاذاة</string>
+    <string name="text_colour">لون النص</string>
+    <string name="box_background">خلفية المربع</string>
+    <string name="bold">عريض</string>
+    <string name="italic">مائل</string>
+    <string name="underline">تسطير</string>
+    <string name="smaller">تصغير النص</string>
+    <string name="larger">تكبير النص</string>
+    <string name="bullets">قائمة نقطية</string>
+    <string name="numbering">قائمة مرقمة</string>
+    <string name="checklist">قائمة مهام</string>
+    <string name="direction">اتجاه النص</string>
+    <string name="dir_auto">تلقائي</string>
+    <string name="dir_rtl_short">من اليمين</string>
+    <string name="dir_ltr_short">من اليسار</string>
+    <string name="dir_rtl">من اليمين إلى اليسار</string>
+    <string name="dir_ltr">من اليسار إلى اليمين</string>
 </resources>

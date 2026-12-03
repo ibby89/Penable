@@ -16,6 +16,7 @@
         </activity>
         <activity
             android:name=".EditorActivity"
+            android:windowSoftInputMode="adjustResize|stateHidden"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation" />
         <activity
             android:name=".PagesActivity"

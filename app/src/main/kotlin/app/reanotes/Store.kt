@@ -12,10 +12,16 @@ import app.reanotes.core.Edit
 import app.reanotes.core.Journal
 import app.reanotes.core.Library
 import app.reanotes.core.StrokeData
+import app.reanotes.core.TextBox
+import app.reanotes.core.textOrder
 import java.io.File
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.stream.Collectors
+
+class PageContent(val strokes: List<StrokeData>, val texts: List<TextBox>)
+
+class PageItems(val strokes: List<Item>, val texts: List<TextItem>)
 
 /**
  * All notes on disk. One thread does every write and every read of ink, in the
@@ -34,6 +40,7 @@ object Store {
     fun open(context: Context) {
         if (::library.isInitialized) return
         app = context.applicationContext
+        Fonts.open(app)
         library = Library(app.filesDir)
         val first = File(app.filesDir, "page.rnj")
         if (library.isNew && first.exists()) {
@@ -69,20 +76,27 @@ object Store {
     }
 
     /** Reads a page and shapes its ink, then calls [done] on the UI thread, with null if it failed. */
-    fun load(page: Long, done: (List<Item>?) -> Unit) {
-        read(page, shaping) { strokes ->
+    fun load(page: Long, done: (PageItems?) -> Unit) {
+        read(page, shaping) { content ->
             // Shaping is the slow part and each stroke is independent: use every core.
-            val items = strokes?.let { list ->
-                list.parallelStream().map { Item(it, it.toInk()) }.collect(Collectors.toList())
+            val items = content?.let { c ->
+                PageItems(
+                    c.strokes.parallelStream().map { Item(it, it.toInk()) }.collect(Collectors.toList()),
+                    c.texts.map(::TextItem),
+                )
             }
             ui.post { done(items) }
         }
     }
 
-    /** Reads a page's strokes, in drawing order, then calls [done] on [then]'s thread. */
-    fun read(page: Long, then: Executor, done: (List<StrokeData>?) -> Unit) {
+    /** Reads a page's contents, in drawing order, then calls [done] on [then]'s thread. */
+    fun read(page: Long, then: Executor, done: (PageContent?) -> Unit) {
         disk.execute {
-            val result = runCatching { journal(page).load().values.toList() }.onFailure {
+            val result = runCatching {
+                val journal = journal(page)
+                val strokes = journal.load().values.toList()
+                PageContent(strokes, journal.texts.values.sortedWith(textOrder))
+            }.onFailure {
                 Log.e("ReaNotes", "load failed", it)
             }
             journals.remove(page)?.close()
