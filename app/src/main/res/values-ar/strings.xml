@@ -1,0 +1,31 @@
+<resources>
+    <string name="app_name">ReaNotes</string>
+    <string name="title">ملاحظة بلا عنوان</string>
+    <string name="undo">تراجع</string>
+    <string name="redo">إعادة</string>
+    <string name="pen">قلم</string>
+    <string name="highlighter">قلم التمييز</string>
+    <string name="eraser">ممحاة</string>
+    <string name="thickness">السُّمك</string>
+    <string name="thickness_value">السُّمك %1$s مم</string>
+    <string name="ink_colour">لون الحبر</string>
+    <string name="black">أسود</string>
+    <string name="blue">أزرق</string>
+    <string name="red">أحمر</string>
+    <string name="green">أخضر</string>
+    <string name="purple">بنفسجي</string>
+    <string name="brown">بني</string>
+    <string name="yellow">أصفر</string>
+    <string name="pink">وردي</string>
+    <string name="fine">خط رفيع</string>
+    <string name="medium">خط متوسط</string>
+    <string name="thick">خط عريض</string>
+    <string name="save_failed">تعذّر الحفظ. أفرغ بعض مساحة التخزين.</string>
+    <string name="load_failed">تعذّر فتح هذه الملاحظة. لم يتم تغييرها.</string>
+    <string name="hand">تحريك الصفحة</string>
+    <string name="erase_strokes">مسح الخط كاملاً</string>
+    <string name="rubber">ممحاة جزئية</string>
+    <string name="small_eraser">ممحاة صغيرة</string>
+    <string name="medium_eraser">ممحاة متوسطة</string>
+    <string name="large_eraser">ممحاة كبيرة</string>
+</resources>

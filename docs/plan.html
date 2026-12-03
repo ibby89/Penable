@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rea Notes build plan</title>
+<style>
+:root{--bg:#fbfbf9;--fg:#1a1c1e;--mut:#5d6368;--line:#dddcd6;--acc:#1f5f8b}
+@media(prefers-color-scheme:dark){:root{--bg:#131517;--fg:#e8e8e4;--mut:#9aa0a5;--line:#2c3034;--acc:#7fb8e0}}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:40px 20px 80px}
+h1{font-size:28px;margin:0 0 4px}h2{font-size:18px;margin:36px 0 8px}p.sub{color:var(--mut);margin:0}
+.t{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:15px}td,th{text-align:left;vertical-align:top;padding:8px 10px 8px 0;border-bottom:1px solid var(--line)}th{color:var(--mut);font-weight:500}
+b.d{color:var(--acc)}li{margin:4px 0}
+</style></head><body><main>
+<h1>Rea Notes: build plan</h1>
+<p class="sub">Native, free and open-source handwriting and PDF notes for Android. Working name. Draft for review, 3 December 2026.</p>
+
+<h2>Target device (read over ADB)</h2>
+<p>OPPO Pad Mini (OPD2515), Android 17 / ColorOS 17, 1680×2520, running at 120 Hz (a 144 Hz mode exists), 12 GB RAM. The pen digitizer reports 16,384 pressure levels, ±60° tilt, hover and two button codes. The Pencil 3 Pro also registers as a Bluetooth keyboard and mouse.</p>
+
+<h2>Pencil features: what is certain and what is not</h2>
+<div class="t"><table>
+<tr><th>Feature</th><th>Status</th></tr>
+<tr><td>Pressure, tilt, hover, palm rejection</td><td>Standard Android APIs. Digitizer support seen; app-level behaviour to be verified in M0.</td></tr>
+<tr><td>Squeeze, double-tap, swipe</td><td>Unknown for an ordinary app. May arrive as key or mouse events from the extra devices. M0 tests this on the tablet.</td></tr>
+<tr><td>Pen haptics (writing texture)</td><td>Likely needs OPPO's authorised SDK. Third-party reports say an authorisation code is bound to package name and signing key; OPPO's own guide would not load for us, so the terms are unverified.</td></tr>
+</table></div>
+
+<h2>Decisions I have made</h2>
+<ul>
+<li><b class="d">Kotlin with plain Android Views.</b> No Compose, no cross-platform layer: smaller APK, faster start, direct control of the drawing surface.</li>
+<li><b class="d">androidx.ink 1.1.0-alpha13 for ink</b>, our own tile cache for finished strokes. Tested in M0: the 1.0.0 stable release drew corrupt triangles on your tablet; this alpha drew clean strokes. The version stays pinned and every upgrade is re-tested on the device.</li>
+<li><b class="d">Native Android text stack</b> for text boxes: Arabic shaping, bidirectional text and keyboard handling come from the platform.</li>
+<li><b class="d">Platform PdfRenderer for display.</b> Writing markup back into a PDF is a separate choice, settled by a spike in M4. androidx.pdf is still beta.</li>
+<li><b class="d">Strokes stored as vectors</b>, autosaved atomically, never flattened. No account, no network permission in the core app.</li>
+<li><b class="d">Minimum Android 10.</b> Built and tuned on your tablet first.</li>
+</ul>
+
+<h2>Budgets every milestone must pass</h2>
+<div class="t"><table>
+<tr><th>Measure</th><th>Target</th></tr>
+<tr><td>Release APK</td><td>under 5 MB (revisited if M4 needs a PDF library)</td></tr>
+<tr><td>Cold start to usable page</td><td>under 400 ms</td></tr>
+<tr><td>Writing, scrolling, zooming</td><td>frame time within 8.3 ms; no dropped frames in scripted tests</td></tr>
+<tr><td>Data safety</td><td>no lost strokes when the process is killed mid-write</td></tr>
+</table></div>
+<p>These are targets, not measurements. Zero bugs cannot be promised; what is enforced is that a milestone does not close with a failing test, a missed budget or a known defect.</p>
+
+<h2>Milestones</h2>
+<div class="t"><table>
+<tr><th></th><th>Delivers</th><th>You review</th></tr>
+<tr><td>M0</td><td>Project skeleton, pencil probe app, latency spike</td><td>Which gestures reach an app; how the ink feels</td></tr>
+<tr><td>M1</td><td>Canvas: pen, highlighter, eraser, undo, zoom, autosave</td><td>Editor and toolbar design, then the build</td></tr>
+<tr><td>M2</td><td>Library: notebooks, folders, page templates, thumbnails</td><td>Library design</td></tr>
+<tr><td>M3</td><td>Text boxes: Arabic, mixed right-to-left and left-to-right, fonts</td><td>Text editing design; real Arabic samples</td></tr>
+<tr><td>M4</td><td>PDF import, markup, export</td><td>PDF flow; exported files in other readers</td></tr>
+<tr><td>M5</td><td>Lasso, shapes, images, pencil gestures and settings</td><td>Tool behaviour</td></tr>
+<tr><td>M6</td><td>Search, backup, accessibility, Arabic interface, F-Droid release</td><td>Release candidate</td></tr>
+</table></div>
+<p>Each module with a screen gets a design canvas for your comments before it is built. Handwriting recognition, audio sync and cloud sync are deliberately after 1.0.</p>
+
+<h2>Your calls</h2>
+<ul>
+<li><b class="d">Licence.</b> I suggest MPL-2.0: changes to our files stay open, and an optional proprietary pen SDK can still be combined with it.</li>
+<li><b class="d">OPPO SDK.</b> I suggest a FOSS core with no proprietary code, plus an optional OPPO build only if you can get authorisation.</li>
+<li><b class="d">Name</b> and application ID. The ID is hard to change after release and any OPPO authorisation would be tied to it.</li>
+</ul>
+
+<h2>Worth knowing</h2>
+<p>Open-source handwriting apps already exist (for example Saber, xnotes, NoteBerg). Our case rests on speed, size, Arabic and pencil integration. Your Mac has about 12 GB free, which is enough to start but tight.</p>
+</main></body></html>

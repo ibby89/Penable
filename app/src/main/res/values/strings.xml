@@ -1,0 +1,31 @@
+<resources>
+    <string name="app_name">ReaNotes</string>
+    <string name="title">Untitled note</string>
+    <string name="undo">Undo</string>
+    <string name="redo">Redo</string>
+    <string name="pen">Pen</string>
+    <string name="highlighter">Highlighter</string>
+    <string name="eraser">Eraser</string>
+    <string name="thickness">Thickness</string>
+    <string name="thickness_value">Thickness %1$s mm</string>
+    <string name="ink_colour">Ink colour</string>
+    <string name="black">Black</string>
+    <string name="blue">Blue</string>
+    <string name="red">Red</string>
+    <string name="green">Green</string>
+    <string name="purple">Purple</string>
+    <string name="brown">Brown</string>
+    <string name="yellow">Yellow</string>
+    <string name="pink">Pink</string>
+    <string name="fine">Fine line</string>
+    <string name="medium">Medium line</string>
+    <string name="thick">Thick line</string>
+    <string name="save_failed">Could not save. Free some storage space.</string>
+    <string name="load_failed">Could not open this note. It has not been changed.</string>
+    <string name="hand">Move page</string>
+    <string name="erase_strokes">Erase whole strokes</string>
+    <string name="rubber">Rubber</string>
+    <string name="small_eraser">Small eraser</string>
+    <string name="medium_eraser">Medium eraser</string>
+    <string name="large_eraser">Large eraser</string>
+</resources>

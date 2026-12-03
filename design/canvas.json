@@ -1,0 +1,69 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-03T14:20:00Z"
+ },
+ "title": "ReaNotes M1: editor",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 755,
+   "h": 1133,
+   "title": "A. Docked toolbar"
+  },
+  "PenOptions.dc.html": {
+   "x": 835,
+   "y": 0,
+   "w": 755,
+   "h": 1133,
+   "title": "A. Pen options and swipe"
+  },
+  "SideRail.dc.html": {
+   "x": 1670,
+   "y": 0,
+   "w": 755,
+   "h": 1133,
+   "title": "B. Floating side rail"
+  },
+  "Arabic.dc.html": {
+   "x": 2505,
+   "y": 0,
+   "w": 755,
+   "h": 1133,
+   "title": "A in Arabic, right to left"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "PenOptions.dc.html",
+  "SideRail.dc.html",
+  "Arabic.dc.html"
+ ],
+ "notes": {
+  "ask1": {
+   "x": 0,
+   "y": 1193,
+   "w": 360,
+   "text": "Pick A or B. A never covers the page. B gives the page 60 more dp of height and could be dragged to either side for left-handed writing."
+  },
+  "ask2": {
+   "x": 835,
+   "y": 1193,
+   "w": 360,
+   "text": "Proposal: swiping near the nib steps the thickness, and this pill confirms it. Tapping the selected pen opens these options."
+  },
+  "ask3": {
+   "x": 2505,
+   "y": 1193,
+   "w": 360,
+   "text": "In Arabic the whole interface mirrors, including undo and redo arrows. Please check the wording."
+  }
+ },
+ "designSystems": []
+}

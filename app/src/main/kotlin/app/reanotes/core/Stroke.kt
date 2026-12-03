@@ -1,0 +1,53 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+package app.reanotes.core
+
+/** Stored by position in journals and settings: only ever add at the end. */
+enum class Tool { PEN, HIGHLIGHTER, ERASER, HAND }
+
+/** Values stored per input sample: x, y, time (ms), pressure, tilt, orientation. */
+const val STRIDE = 6
+
+/** A finished stroke in page coordinates (PDF points). Immutable once created. */
+class StrokeData(
+    val id: Long,
+    val tool: Tool,
+    val color: Int,
+    val size: Float,
+    val samples: FloatArray,
+    /** Drawing order. Pieces left by the rubber keep their parent's place. */
+    val order: Long = id,
+) {
+    val count get() = samples.size / STRIDE
+    fun x(i: Int) = samples[i * STRIDE]
+    fun y(i: Int) = samples[i * STRIDE + 1]
+
+    val left: Float
+    val top: Float
+    val right: Float
+    val bottom: Float
+
+    init {
+        require(samples.size % STRIDE == 0)
+        var l = Float.MAX_VALUE
+        var t = Float.MAX_VALUE
+        var r = -Float.MAX_VALUE
+        var b = -Float.MAX_VALUE
+        for (i in 0 until count) {
+            l = minOf(l, x(i))
+            r = maxOf(r, x(i))
+            t = minOf(t, y(i))
+            b = maxOf(b, y(i))
+        }
+        left = l - size
+        top = t - size
+        right = r + size
+        bottom = b + size
+    }
+}
+
+val drawingOrder: Comparator<StrokeData> = compareBy({ it.order }, { it.id })
+
+/** The preset that should look selected for [step]: the nearest one. */
+fun nearestPreset(step: Int, presets: List<Int>): Int = presets.minBy { kotlin.math.abs(it - step) }
