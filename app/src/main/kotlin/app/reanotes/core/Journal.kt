@@ -14,12 +14,15 @@ import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.TreeMap
+import java.util.stream.Collectors
 import java.util.zip.CRC32
 
 /**
  * Append-only page file: a magic number, then records of
  * `length, crc32, payload`. A crash can only damage the last record, which
- * [load] cuts off. Not thread safe: use from one thread.
+ * [load] cuts off. Strokes are stored compactly (see Codec.kt); files in the
+ * first, uncompressed format are converted when opened, keeping the original.
+ * Not thread safe: use from one thread.
  */
 class Journal(private val file: File) {
     private var out: FileOutputStream? = null
@@ -33,7 +36,8 @@ class Journal(private val file: File) {
             return strokes
         }
         val bytes = ByteBuffer.wrap(file.readBytes())
-        if (bytes.int != MAGIC) {
+        val magic = bytes.int
+        if (magic != MAGIC && magic != MAGIC_V1) {
             // Never overwrite something we do not understand.
             move(file, File(file.path + ".unreadable-" + System.currentTimeMillis()))
             rewrite(strokes.values)
@@ -41,6 +45,8 @@ class Journal(private val file: File) {
         }
         var good = bytes.position()
         var dead = 0
+        // Unpacking is the slow part, so it waits until we know which strokes survive.
+        val packed = HashMap<Long, ByteArray>()
         while (bytes.remaining() >= 8) {
             val length = bytes.int
             val crc = bytes.int
@@ -49,14 +55,31 @@ class Journal(private val file: File) {
             if (crc32(payload) != crc) break
             val input = DataInputStream(payload.inputStream())
             when (input.readByte().toInt()) {
-                ADD -> readStroke(input, ordered = false).also { strokes[it.id] = it }
-                ADD_ORDERED -> readStroke(input, ordered = true).also { strokes[it.id] = it }
-                REMOVE -> repeat(input.readInt()) {
-                    if (strokes.remove(input.readLong()) != null) dead++
+                ADD_V1 -> readV1(input, ordered = false).also { strokes[it.id] = it }
+                ADD_ORDERED_V1 -> readV1(input, ordered = true).also { strokes[it.id] = it }
+                REMOVE_V1 -> repeat(input.readInt()) {
+                    val id = input.readLong()
+                    if (strokes.remove(id) != null || packed.remove(id) != null) dead++
+                }
+                ADD -> input.readVar().let { id ->
+                    strokes.remove(id)
+                    packed[id] = payload
+                }
+                REMOVE -> repeat(input.readVar().toInt()) {
+                    val id = input.readVar()
+                    if (strokes.remove(id) != null || packed.remove(id) != null) dead++
                 }
                 else -> break
             }
             good = bytes.position()
+        }
+        packed.values.parallelStream().map(::readStroke).collect(Collectors.toList())
+            .forEach { strokes[it.id] = it }
+        if (magic == MAGIC_V1) {
+            val backup = File(file.path + ".v1")
+            if (!backup.exists()) Files.copy(file.toPath(), backup.toPath())
+            rewrite(strokes.values)
+            return strokes
         }
         if (good < bytes.limit()) RandomAccessFile(file, "rw").use { it.setLength(good.toLong()) }
         if (dead > COMPACT_AFTER && dead > strokes.size) rewrite(strokes.values)
@@ -70,10 +93,11 @@ class Journal(private val file: File) {
         if (edit.removed.isNotEmpty()) {
             buffer.write(record { d ->
                 d.writeByte(REMOVE)
-                d.writeInt(edit.removed.size)
-                edit.removed.forEach { d.writeLong(it.id) }
+                d.writeVar(edit.removed.size.toLong())
+                edit.removed.forEach { d.writeVar(it.id) }
             })
         }
+        if (out == null && file.length() < 4) rewrite(emptyList())
         val stream = out ?: FileOutputStream(file, true).also { out = it }
         stream.write(buffer.toByteArray())
         stream.fd.sync()
@@ -100,17 +124,31 @@ class Journal(private val file: File) {
     }
 
     private fun strokeRecord(s: StrokeData) = record { d ->
-        d.writeByte(if (s.order == s.id) ADD else ADD_ORDERED)
-        d.writeLong(s.id)
-        if (s.order != s.id) d.writeLong(s.order)
+        d.writeByte(ADD)
+        d.writeVar(s.id)
+        d.writeVar(s.order)
         d.writeByte(s.tool.ordinal)
         d.writeInt(s.color)
         d.writeFloat(s.size)
-        d.writeInt(s.samples.size)
-        s.samples.forEach { d.writeFloat(it) }
+        d.writeVar(s.count.toLong())
+        d.write(encodeSamples(s.samples))
     }
 
-    private fun readStroke(d: DataInputStream, ordered: Boolean): StrokeData {
+    private fun readStroke(payload: ByteArray): StrokeData {
+        val bytes = payload.inputStream()
+        val d = DataInputStream(bytes)
+        d.readByte()
+        val id = d.readVar()
+        val order = d.readVar()
+        val tool = Tool.entries[d.readByte().toInt()]
+        val color = d.readInt()
+        val size = d.readFloat()
+        val count = d.readVar().toInt()
+        val samples = decodeSamples(payload, payload.size - bytes.available(), count)
+        return StrokeData(id, tool, color, size, samples, order)
+    }
+
+    private fun readV1(d: DataInputStream, ordered: Boolean): StrokeData {
         val id = d.readLong()
         val order = if (ordered) d.readLong() else id
         val tool = Tool.entries[d.readByte().toInt()]
@@ -119,6 +157,26 @@ class Journal(private val file: File) {
         val n = d.readInt()
         if (n < 0 || n > d.available() / 4) throw IOException("bad stroke length $n")
         return StrokeData(id, tool, color, size, FloatArray(n) { d.readFloat() }, order)
+    }
+
+    /** Seven bits per byte, low first. */
+    private fun DataOutputStream.writeVar(value: Long) {
+        var v = value
+        while (v and 0x7F.inv().toLong() != 0L) {
+            writeByte((v.toInt() and 0x7F) or 0x80)
+            v = v ushr 7
+        }
+        writeByte(v.toInt())
+    }
+
+    private fun DataInputStream.readVar(): Long {
+        var value = 0L
+        for (shift in 0 until 64 step 7) {
+            val b = readByte().toInt()
+            value = value or ((b and 0x7F).toLong() shl shift)
+            if (b >= 0) return value
+        }
+        throw IOException("bad number")
     }
 
     private fun record(write: (DataOutputStream) -> Unit): ByteArray {
@@ -130,10 +188,13 @@ class Journal(private val file: File) {
     private fun crc32(bytes: ByteArray) = CRC32().apply { update(bytes) }.value.toInt()
 
     private companion object {
-        const val MAGIC = 0x524E4A31 // "RNJ1"
-        const val ADD = 1
-        const val REMOVE = 2
-        const val ADD_ORDERED = 3
+        const val MAGIC = 0x524E4A32 // "RNJ2"
+        const val MAGIC_V1 = 0x524E4A31 // "RNJ1"
+        const val ADD_V1 = 1
+        const val REMOVE_V1 = 2
+        const val ADD_ORDERED_V1 = 3
+        const val ADD = 4
+        const val REMOVE = 5
         const val COMPACT_AFTER = 200
     }
 }

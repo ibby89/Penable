@@ -32,7 +32,7 @@ for n in ${*:-0 3000}; do
   $A shell sleep 2
   $A shell am force-stop $P
   $A logcat -c
-  $A shell am start -W -n $P/app.reanotes.EditorActivity | awk '/TotalTime/{print "  start  "$2" ms to first frame"}'
+  $A shell am start -W -n $P/app.reanotes.LibraryActivity | awk '/TotalTime/{print "  start  "$2" ms to first frame"}'
   $A shell sleep 3
   $A logcat -d -s ReaNotes:I AndroidRuntime:E | grep -oE "loaded .*|FATAL.*" | sed 's/^/  /'
   reset

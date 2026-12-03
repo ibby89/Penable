@@ -41,7 +41,7 @@ class JournalTest {
         val a = stroke(1, 0f, 0f, 5f, 6f)
         write(add(a))
         val read = reload().getValue(1)
-        assertArrayEquals(a.samples, read.samples, 0f)
+        assertArrayEquals(a.samples, read.samples, 0.004f)
         assertEquals(a.tool, read.tool)
         assertEquals(a.color, read.color)
         assertEquals(a.size, read.size, 0f)

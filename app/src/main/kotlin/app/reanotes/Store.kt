@@ -1,0 +1,97 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+package app.reanotes
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.widget.Toast
+import app.reanotes.core.Edit
+import app.reanotes.core.Journal
+import app.reanotes.core.Library
+import app.reanotes.core.StrokeData
+import java.io.File
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.stream.Collectors
+
+/**
+ * All notes on disk. One thread does every write and every read of ink, in the
+ * order asked, so nothing can overlap.
+ */
+object Store {
+    private val disk = Executors.newSingleThreadExecutor()
+    private val shaping = Executors.newSingleThreadExecutor()
+    private val ui = Handler(Looper.getMainLooper())
+    private val journals = HashMap<Long, Journal>()
+    private lateinit var app: Context
+
+    lateinit var library: Library
+        private set
+
+    fun open(context: Context) {
+        if (::library.isInitialized) return
+        app = context.applicationContext
+        library = Library(app.filesDir)
+        val first = File(app.filesDir, "page.rnj")
+        if (library.isNew && first.exists()) {
+            val book = library.adopt(first, app.getString(R.string.title))
+            val page = library.pageFile(book.pages[0].id)
+            disk.execute {
+                val before = page.length()
+                val strokes = journal(book.pages[0].id).load()
+                Log.i("ReaNotes", "converted ${strokes.size} strokes: $before to ${page.length()} bytes")
+            }
+        }
+        disk.execute { library.purgeExpired() }
+    }
+
+    private fun journal(page: Long) = journals.getOrPut(page) { Journal(library.pageFile(page)) }
+
+    /** Runs a change to the library in the background, then [then] on the UI thread. */
+    fun change(work: Library.() -> Unit, then: () -> Unit = {}) {
+        disk.execute {
+            runCatching { library.work() }.onFailure(::failed)
+            ui.post(then)
+        }
+    }
+
+    fun save(edit: Edit) {
+        disk.execute {
+            runCatching { journal(edit.page).append(edit) }.onFailure {
+                failed(it)
+                // A half-written record would hide everything after it: reload to cut it off.
+                runCatching { journal(edit.page).load() }
+            }
+        }
+    }
+
+    /** Reads a page and shapes its ink, then calls [done] on the UI thread, with null if it failed. */
+    fun load(page: Long, done: (List<Item>?) -> Unit) {
+        read(page, shaping) { strokes ->
+            // Shaping is the slow part and each stroke is independent: use every core.
+            val items = strokes?.let { list ->
+                list.parallelStream().map { Item(it, it.toInk()) }.collect(Collectors.toList())
+            }
+            ui.post { done(items) }
+        }
+    }
+
+    /** Reads a page's strokes, in drawing order, then calls [done] on [then]'s thread. */
+    fun read(page: Long, then: Executor, done: (List<StrokeData>?) -> Unit) {
+        disk.execute {
+            val result = runCatching { journal(page).load().values.toList() }.onFailure {
+                Log.e("ReaNotes", "load failed", it)
+            }
+            journals.remove(page)?.close()
+            then.execute { done(result.getOrNull()) }
+        }
+    }
+
+    private fun failed(error: Throwable) {
+        Log.e("ReaNotes", "save failed", error)
+        ui.post { Toast.makeText(app, R.string.save_failed, Toast.LENGTH_LONG).show() }
+    }
+}

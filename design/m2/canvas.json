@@ -1,0 +1,135 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-03T15:20:00Z"
+ },
+ "title": "ReaNotes M2: library and pages",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 755,
+   "h": 1133,
+   "title": "1. Library"
+  },
+  "NewNotebook.dc.html": {
+   "x": 835,
+   "y": 0,
+   "w": 755,
+   "h": 1133,
+   "title": "2. New notebook or folder"
+  },
+  "BookMenu.dc.html": {
+   "x": 1670,
+   "y": 0,
+   "w": 755,
+   "h": 1133,
+   "title": "3. Long press a notebook"
+  },
+  "Editor.dc.html": {
+   "x": 0,
+   "y": 1533,
+   "w": 755,
+   "h": 1133,
+   "title": "4. Inside a notebook"
+  },
+  "Pages.dc.html": {
+   "x": 835,
+   "y": 1533,
+   "w": 755,
+   "h": 1133,
+   "title": "5. All pages"
+  },
+  "Arabic.dc.html": {
+   "x": 1670,
+   "y": 1533,
+   "w": 755,
+   "h": 1133,
+   "title": "6. Library in Arabic"
+  },
+  "List.dc.html": {
+   "x": 0,
+   "y": 3066,
+   "w": 755,
+   "h": 1133,
+   "title": "7. List view"
+  },
+  "InFolder.dc.html": {
+   "x": 835,
+   "y": 3066,
+   "w": 755,
+   "h": 1133,
+   "title": "8. Inside a folder"
+  },
+  "ArabicList.dc.html": {
+   "x": 1670,
+   "y": 3066,
+   "w": 755,
+   "h": 1133,
+   "title": "9. List view in Arabic"
+  },
+  "Landscape.dc.html": {
+   "x": 2505,
+   "y": 3066,
+   "w": 1133,
+   "h": 755,
+   "title": "10. Landscape: folder sidebar"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "NewNotebook.dc.html",
+  "BookMenu.dc.html",
+  "Editor.dc.html",
+  "Pages.dc.html",
+  "Arabic.dc.html",
+  "List.dc.html",
+  "InFolder.dc.html",
+  "ArabicList.dc.html",
+  "Landscape.dc.html"
+ ],
+ "notes": {
+  "a": {
+   "x": 0,
+   "y": 1193,
+   "w": 360,
+   "text": "Your current page becomes the first notebook, \"Untitled note\". Covers show the first page of each notebook."
+  },
+  "b": {
+   "x": 1670,
+   "y": 1193,
+   "w": 360,
+   "text": "Deleting never destroys at once: items wait 30 days in Recently deleted. Is 30 days right?"
+  },
+  "c": {
+   "x": 0,
+   "y": 2726,
+   "w": 360,
+   "text": "Proposal: pages scroll vertically in one continuous column, and pulling past the last page adds one. The alternative is turning one page at a time. Which do you prefer?"
+  },
+  "d": {
+   "x": 835,
+   "y": 2726,
+   "w": 360,
+   "text": "Tap a page to open it. Long press to select, then drag to reorder."
+  },
+  "e": {
+   "x": 0,
+   "y": 4259,
+   "w": 360,
+   "text": "The switch at the top changes between grid and list, and is remembered. Tap a column name to sort by it."
+  },
+  "f": {
+   "x": 835,
+   "y": 4259,
+   "w": 360,
+   "text": "Back button, system back swipe and the path all go up. Each folder remembers where you had scrolled. Drag an item onto a folder or a path name to move it."
+  }
+ },
+ "designSystems": []
+}

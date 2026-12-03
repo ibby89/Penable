@@ -5,52 +5,42 @@ package app.reanotes
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Intent
+import android.text.TextUtils
+import android.widget.PopupMenu
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.os.Bundle
-import android.os.SystemClock
-import android.util.Log
 import android.view.Gravity
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
-import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.SeekBar
 import android.widget.TextView
-import android.widget.Toast
 import app.reanotes.core.Edit
 import app.reanotes.core.History
-import app.reanotes.core.Journal
 import app.reanotes.core.Tool
 import app.reanotes.core.nearestPreset
-import java.io.File
 import java.util.Locale
-import java.util.concurrent.Executors
-import java.util.stream.Collectors
 
-private const val INK = 0xFF17202A.toInt()
-private const val CHROME = 0xFFF1F3F4.toInt()
-private const val ACCENT = 0xFF1D4E89.toInt()
-private const val TINT = 0xFFDDE8F6.toInt()
 private const val PT_TO_MM = 25.4f / 72
-
-/** One thread for all file work, shared so a recreated activity cannot overlap the old one. */
-private val disk = Executors.newSingleThreadExecutor()
+private const val PICK_PAGE = 1
 
 class EditorActivity : Activity() {
     private lateinit var toolState: ToolState
     private lateinit var canvas: CanvasView
-    private lateinit var journal: Journal
     private val history = History()
+    private var notebook = 0L
+    private var edited = false
+    private lateinit var title: TextView
+    private lateinit var count: TextView
 
     private lateinit var undo: ImageButton
     private lateinit var redo: ImageButton
@@ -60,59 +50,102 @@ class EditorActivity : Activity() {
     private var popup: PopupWindow? = null
     private val hideHud = Runnable { hud.visibility = View.GONE }
 
-    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestHighRefreshRate()
+        Store.open(this)
         toolState = ToolState(getSharedPreferences("tools", MODE_PRIVATE))
-        journal = Journal(File(filesDir, "page.rnj"))
-
+        notebook = intent.getLongExtra(EXTRA_NOTEBOOK, 0)
+        val book = Store.library.get(notebook)
+        if (book == null) {
+            // The first launch may still be adopting the old page, or the notebook has gone.
+            finish()
+            return
+        }
         canvas = CanvasView(this, toolState) { edit ->
             history.record(edit)
-            save(edit)
+            Store.save(edit)
+            edited = true
             refreshHistoryButtons()
         }
+        canvas.onPage = { showTitle(it) }
+        canvas.onAddPage = { addPage() }
         setContentView(buildScreen())
         refreshHistoryButtons()
         rebuildTools()
-        load()
+        canvas.setPages(book.pages.toList(), book.lastPage)
+        getSharedPreferences("library", MODE_PRIVATE).edit().putLong("open", notebook).apply()
     }
 
-    private fun load() {
-        disk.execute {
-            val started = SystemClock.uptimeMillis()
-            val result = runCatching {
-                // Shaping is the slow part and each stroke is independent: use every core.
-                journal.load().values.toList().parallelStream()
-                    .map { Item(it, it.toInk()) }.collect(Collectors.toList())
-            }
-            runOnUiThread {
-                result.onSuccess {
-                    canvas.show(it)
-                    Log.i("ReaNotes", "loaded ${it.size} strokes in ${SystemClock.uptimeMillis() - started} ms")
-                }.onFailure {
-                    Log.e("ReaNotes", "load failed", it)
-                    Toast.makeText(this, R.string.load_failed, Toast.LENGTH_LONG).show()
+    private fun showTitle(index: Int) {
+        val book = Store.library.get(notebook) ?: return
+        title.text = book.name
+        count.text = getString(R.string.page_of, index + 1, book.pages.size)
+    }
+
+    /** Takes up any change to the notebook's pages. */
+    private fun refreshPages(show: Long? = null) {
+        val book = Store.library.get(notebook) ?: return finish()
+        history.keepPages(book.pages.mapTo(HashSet()) { it.id })
+        canvas.setPages(book.pages.toList(), show)
+        refreshHistoryButtons()
+    }
+
+    private fun addPage(after: Int = Int.MAX_VALUE - 1) {
+        val pages = Store.library.get(notebook)?.pages ?: return
+        val index = minOf(after + 1, pages.size)
+        val like = pages[index - 1]
+        var added = 0L
+        Store.change({ added = addPage(notebook, index, like.paper, like.size).id }) { refreshPages(added) }
+    }
+
+    private fun openPages() {
+        val here = canvas.currentPage?.id ?: 0
+        @Suppress("DEPRECATION")
+        startActivityForResult(
+            Intent(this, PagesActivity::class.java)
+                .putExtra(EXTRA_NOTEBOOK, notebook).putExtra(EXTRA_PAGE, here),
+            PICK_PAGE,
+        )
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != PICK_PAGE) return
+        val chosen = data?.getLongExtra(EXTRA_PAGE, 0)?.takeIf { it != 0L }
+        refreshPages(chosen ?: canvas.currentPage?.id)
+    }
+
+    private fun showMenu(anchor: View) {
+        val page = canvas.currentPage ?: return
+        val index = canvas.indexOf(page.id)
+        PopupMenu(this, anchor).apply {
+            menu.add(R.string.add_page_after).setOnMenuItemClickListener { addPage(index); true }
+            menu.add(R.string.change_paper).setOnMenuItemClickListener {
+                choosePaper(this@EditorActivity, page.paper) { paper ->
+                    Store.change({ setPaper(notebook, page.id, paper) }) { refreshPages(page.id) }
                 }
+                true
             }
+            show()
         }
     }
 
-    private fun save(edit: Edit) {
-        disk.execute {
-            runCatching { journal.append(edit) }.onFailure {
-                Log.e("ReaNotes", "save failed", it)
-                // A half-written record would hide everything after it: reload to cut it off.
-                runCatching { journal.load() }
-                runOnUiThread { Toast.makeText(this, R.string.save_failed, Toast.LENGTH_LONG).show() }
-            }
-        }
+    override fun onPause() {
+        super.onPause()
+        val page = canvas.takeIf { notebook != 0L && Store.library.get(notebook) != null }?.currentPage ?: return
+        val changed = edited
+        edited = false
+        Store.change({
+            remember(notebook, page.id)
+            if (changed) touch(notebook)
+        })
     }
 
     override fun onDestroy() {
         popup?.dismiss()
-        disk.execute { journal.close() }
+        // Leaving for the library, rather than being closed by the system.
+        if (isFinishing) getSharedPreferences("library", MODE_PRIVATE).edit().remove("open").apply()
         super.onDestroy()
     }
 
@@ -128,22 +161,34 @@ class EditorActivity : Activity() {
     }
 
     private fun buildScreen(): View {
+        title = text("", 17f).apply {
+            maxLines = 1
+            maxWidth = dp(280)
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        count = text("", 14f, MUTED).apply {
+            setPadding(dp(12), 0, dp(8), 0)
+            fontFeatureSettings = "tnum"
+        }
         val bar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), 0, dp(12), 0)
+            setPadding(dp(4), 0, dp(4), 0)
+            addView(button(R.drawable.ic_back, R.string.back) { finish() }, dp(48), dp(48))
             addView(
-                TextView(context).apply {
-                    setText(R.string.title)
-                    textSize = 17f
-                    setTextColor(INK)
+                LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(title)
+                    addView(count)
                 },
                 LinearLayout.LayoutParams(0, -2, 1f),
             )
         }
-        undo = button(R.drawable.ic_undo, R.string.undo) { step(history::undo) }
-        redo = button(R.drawable.ic_redo, R.string.redo) { step(history::redo) }
+        undo = button(R.drawable.ic_undo, R.string.undo) { step(false) }
+        redo = button(R.drawable.ic_redo, R.string.redo) { step(true) }
         bar.addView(undo, dp(48), dp(48))
         bar.addView(redo, dp(48), dp(48))
+        bar.addView(button(R.drawable.ic_pages, R.string.all_pages) { openPages() }, dp(48), dp(48))
+        bar.addView(button(R.drawable.ic_more, R.string.more) { showMenu(it) }, dp(48), dp(48))
 
         tools = LinearLayout(this).apply { gravity = Gravity.CENTER }
 
@@ -170,29 +215,20 @@ class EditorActivity : Activity() {
             addView(bar, -1, dp(56))
             addView(tools, -1, dp(60))
             addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
-            setOnApplyWindowInsetsListener { v, insets ->
-                if (Build.VERSION.SDK_INT >= 30) {
-                    val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                    v.setPadding(i.left, i.top, i.right, i.bottom)
-                } else {
-                    @Suppress("DEPRECATION")
-                    v.setPadding(
-                        insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
-                        insets.systemWindowInsetRight, insets.systemWindowInsetBottom,
-                    )
-                }
-                insets
-            }
-            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
-                View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            fitSystemBars(this@EditorActivity)
         }
     }
 
-    private fun step(take: () -> Edit?) {
-        if (!canvas.ready || canvas.busy) return
-        val edit = take() ?: return
+    private fun step(redoing: Boolean) {
+        if (canvas.busy) return
+        val page = history.nextPage(redoing) ?: return
+        // Bring the page into view first; the change is made once its ink is there.
+        canvas.reveal(page)
+        if (!canvas.isLoaded(page)) return canvas.whenLoaded(page) { step(redoing) }
+        val edit = (if (redoing) history.redo() else history.undo()) ?: return
         canvas.apply(edit)
-        save(edit)
+        Store.save(edit)
+        edited = true
         refreshHistoryButtons()
     }
 
@@ -203,52 +239,14 @@ class EditorActivity : Activity() {
         }
     }
 
-    private fun rounded(color: Int, radiusDp: Int) = GradientDrawable().apply {
-        setColor(color)
-        cornerRadius = dp(radiusDp).toFloat()
-    }
-
-    private fun button(icon: Int, label: Int, onClick: (View) -> Unit) = ImageButton(this).apply {
-        setImageResource(icon)
-        contentDescription = getString(label)
-        tooltipText = getString(label)
-        imageTintList = ColorStateList.valueOf(INK)
-        background = null
-        setOnClickListener(onClick)
-    }
-
     private fun select(view: ImageButton, selected: Boolean) {
         view.isSelected = selected
         view.background = if (selected) rounded(TINT, 12) else null
         view.imageTintList = ColorStateList.valueOf(if (selected) ACCENT else INK)
     }
 
-    private fun swatch(color: Int, name: Int, onPick: () -> Unit) = View(this).apply {
-        val chosen = toolState.color == color
-        background = object : android.graphics.drawable.Drawable() {
-            private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-            override fun draw(canvas: android.graphics.Canvas) {
-                val x = bounds.exactCenterX()
-                val y = bounds.exactCenterY()
-                paint.style = android.graphics.Paint.Style.FILL
-                paint.color = color or 0xFF000000.toInt()
-                canvas.drawCircle(x, y, dp(12).toFloat(), paint)
-                if (!chosen) return
-                paint.style = android.graphics.Paint.Style.STROKE
-                paint.strokeWidth = dp(2).toFloat()
-                canvas.drawCircle(x, y, dp(15).toFloat(), paint)
-            }
-            override fun setAlpha(alpha: Int) {}
-            override fun setColorFilter(filter: android.graphics.ColorFilter?) {}
-            @Deprecated("Deprecated in Java")
-            override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
-        }
-        contentDescription = getString(name)
-        isSelected = chosen
-        isClickable = true
-        isFocusable = true
-        setOnClickListener { onPick() }
-    }
+    private fun swatch(color: Int, name: Int, onPick: () -> Unit) =
+        swatch(this, color, getString(name), toolState.color == color, onPick)
 
     private fun separator() = View(this).apply {
         setBackgroundColor(0xFFD5DADD.toInt())
@@ -437,7 +435,7 @@ class EditorActivity : Activity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.isCtrlPressed && event.keyCode == KeyEvent.KEYCODE_Z) {
             if (event.action == KeyEvent.ACTION_DOWN) {
-                step(if (event.isShiftPressed) history::redo else history::undo)
+                step(event.isShiftPressed)
             }
             return true
         }

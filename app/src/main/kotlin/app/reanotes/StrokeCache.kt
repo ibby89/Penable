@@ -40,13 +40,16 @@ class Item(val data: StrokeData, ink: Stroke) {
     }
 }
 
+/** One page's ink and where the page sits in the column of pages. */
+class Layer(val area: RectF, val items: List<Item>)
+
 /**
  * Finished ink painted once into tiles covering a little more than the view.
  * A change repaints, and so re-uploads, only the tiles it touches; panning and
  * zooming move the tiles while sharp ones are painted in the background. All
  * methods are called on the UI thread.
  */
-class StrokeCache(private val snapshot: () -> List<Item>, private val onReady: () -> Unit) {
+class StrokeCache(private val snapshot: () -> List<Layer>, private val onReady: () -> Unit) {
     private class Tile(val left: Int, val top: Int, val bitmap: Bitmap) {
         val canvas = Canvas(bitmap)
         /** Nothing is painted here, so it is neither drawn nor uploaded. */
@@ -98,7 +101,7 @@ class StrokeCache(private val snapshot: () -> List<Item>, private val onReady: (
         render()
     }
 
-    /** Strokes were added or removed within [area] (page coordinates). */
+    /** Strokes were added or removed within [area] (column coordinates). */
     fun changed(area: RectF) {
         if (rendering) missed += RectF(area)
         front?.let { repaint(it, area, snapshot()) }
@@ -147,7 +150,7 @@ class StrokeCache(private val snapshot: () -> List<Item>, private val onReady: (
     }
 
     /** Repaints [area] (page coordinates), or everything if null. Strokes are drawn oldest first. */
-    private fun repaint(frame: Frame, area: RectF?, items: List<Item>) {
+    private fun repaint(frame: Frame, area: RectF?, layers: List<Layer>) {
         // Work in whole frame pixels so no half-cleared fringe is left behind.
         val pixels = Rect(0, 0, frame.width, frame.height)
         if (area != null) {
@@ -158,7 +161,11 @@ class StrokeCache(private val snapshot: () -> List<Item>, private val onReady: (
         val toPage = Matrix()
         if (!frame.pageToFrame.invert(toPage)) return
         val region = RectF(pixels).also { toPage.mapRect(it) }
-        val near = items.filter { RectF.intersects(it.bounds, region) }
+        // Each nearby stroke with its page; a stroke's bounds are relative to its page.
+        val near = layers.filter { RectF.intersects(it.area, region) }.map { layer ->
+            val local = RectF(region).apply { offset(-layer.area.left, -layer.area.top) }
+            layer to layer.items.filter { RectF.intersects(it.bounds, local) }
+        }
 
         // Local objects: the UI thread and the worker may both be here.
         val ink = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -169,7 +176,11 @@ class StrokeCache(private val snapshot: () -> List<Item>, private val onReady: (
             if (!clip.intersect(pixels)) continue
             tileRegion.set(clip)
             toPage.mapRect(tileRegion)
-            val inTile = near.filter { RectF.intersects(it.bounds, tileRegion) }
+            val inTile = near.mapNotNull { (layer, items) ->
+                val local = RectF(tileRegion).apply { offset(-layer.area.left, -layer.area.top) }
+                val hit = items.filter { RectF.intersects(it.bounds, local) }
+                if (hit.isEmpty()) null else layer to hit
+            }
             // Leaving an untouched blank tile alone spares re-uploading it.
             if (inTile.isEmpty() && tile.blank) continue
             if (inTile.isNotEmpty()) tile.blank = false
@@ -182,9 +193,15 @@ class StrokeCache(private val snapshot: () -> List<Item>, private val onReady: (
             matrix.set(frame.pageToFrame)
             matrix.postTranslate(-tile.left.toFloat(), -tile.top.toFloat())
             canvas.setMatrix(matrix)
-            for (item in inTile) {
-                ink.color = item.data.color
-                canvas.drawPath(item.path, ink)
+            for ((layer, items) in inTile) {
+                canvas.save()
+                canvas.translate(layer.area.left, layer.area.top)
+                canvas.clipRect(0f, 0f, layer.area.width(), layer.area.height())
+                for (item in items) {
+                    ink.color = item.data.color
+                    canvas.drawPath(item.path, ink)
+                }
+                canvas.restore()
             }
             canvas.restore()
         }

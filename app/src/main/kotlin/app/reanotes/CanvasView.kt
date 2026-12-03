@@ -10,15 +10,19 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
+import android.os.SystemClock
+import android.util.Log
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.ink.authoring.InProgressStrokeId
 import androidx.ink.authoring.InProgressStrokesFinishedListener
 import androidx.ink.authoring.InProgressStrokesView
 import androidx.ink.strokes.Stroke
 import androidx.input.motionprediction.MotionEventPredictor
 import app.reanotes.core.Edit
+import app.reanotes.core.Page
 import app.reanotes.core.StrokeData
 import app.reanotes.core.Tool
 import app.reanotes.core.Viewport
@@ -28,43 +32,59 @@ import app.reanotes.core.hitBy
 import java.util.TreeMap
 import kotlin.math.hypot
 
-private const val PAGE_WIDTH = 595f // A4 in PDF points
-private const val PAGE_HEIGHT = 842f
-private const val RULE_SPACING = 24f
+private const val GAP = 12f // between pages, in points
+
+/** A page in the column. [items] is null until its ink has been loaded. */
+private class Sheet(val page: Page, val area: RectF) {
+    var items: TreeMap<StrokeData, Item>? = null
+    var loading = false
+}
 
 /**
- * The page. The pencil draws, erases or drags; fingers only pan and zoom, and are
- * ignored while the pencil is near so a resting palm does nothing.
+ * The notebook's pages in one column. The pencil draws, erases or drags; fingers
+ * only pan and zoom, and are ignored while the pencil is near so a resting palm
+ * does nothing.
  */
 @SuppressLint("ViewConstructor")
 class CanvasView(
     context: Context,
     private val toolState: ToolState,
-    /** A user edit that has already been applied to the page. */
+    /** A user edit that has already been applied to its page. */
     private val onEdit: (Edit) -> Unit,
 ) : FrameLayout(context) {
+    /** The page in the middle of the view changed. */
+    var onPage: (Int) -> Unit = {}
+    /** The user pulled past the last page. */
+    var onAddPage: () -> Unit = {}
+
     private val density = resources.displayMetrics.density
-    private val viewport = Viewport(PAGE_WIDTH, PAGE_HEIGHT, 12 * density)
-    private val items = TreeMap<StrokeData, Item>(drawingOrder)
+    private val viewport = Viewport(595f, 842f, 12 * density)
+    private var sheets = listOf<Sheet>()
+    /** Only ever grows, so an undone stroke can never share an id with a new one. */
     private var nextId = 1L
-    private val pageToView = Matrix()
+    private val pageToView = Matrix() // column coordinates to view
     private val viewToPage = Matrix()
+    private var current = -1
+    private var openAt: Long? = null
+    private var waiting: Pair<Long, () -> Unit>? = null
 
     private val page = PageView(context)
-    private val cache = StrokeCache({ items.values.toList() }) { page.invalidate() }
+    private val cache = StrokeCache(::layers) { page.invalidate() }
     private val wet = InProgressStrokesView(context)
     private val predictor = MotionEventPredictor.newInstance(this)
 
-    /** False until the note has loaded, so nothing is drawn into an unknown page. */
-    var ready = false
-
     private var penPointer = -1
     private var stroke: InProgressStrokeId? = null
+    private val wetPages = HashMap<InProgressStrokeId, Long>()
+    private var penSheet: Sheet? = null
     private var strokeTool = Tool.PEN
     private var response = 1
     private val erased = mutableListOf<StrokeData>()
     private val pieces = LinkedHashSet<StrokeData>()
     private var eraserShown = false
+    private var pull = 0f
+    /** Only a drag that starts at the end can add a page; scrolling there cannot. */
+    private var mayPull = false
     private var panX = 0f
     private var panY = 0f
     private var eraseX = 0f
@@ -83,30 +103,126 @@ class CanvasView(
         wet.eagerInit()
         wet.addFinishedStrokesListener(object : InProgressStrokesFinishedListener {
             override fun onStrokesFinished(strokes: Map<InProgressStrokeId, Stroke>) {
-                val added = strokes.values.map { ink ->
-                    val item = Item(ink.toData(nextId++), ink)
-                    items[item.data] = item
-                    cache.changed(item.bounds)
-                    item.data
+                for ((id, ink) in strokes) {
+                    val pageId = wetPages.remove(id) ?: continue
+                    val data = ink.toData(nextId++)
+                    val sheet = sheets.firstOrNull { it.page.id == pageId }
+                    val item = Item(data, ink)
+                    sheet?.items?.let {
+                        it[data] = item
+                        changed(sheet, RectF(item.bounds))
+                    }
+                    onEdit(Edit(listOf(data), emptyList(), pageId))
                 }
                 page.invalidate()
                 wet.removeFinishedStrokes(strokes.keys)
-                onEdit(Edit(added, emptyList()))
             }
         })
     }
 
-    /** [loaded] is built off the UI thread: shaping thousands of strokes takes a while. */
-    fun show(loaded: List<Item>) {
-        items.clear()
-        loaded.forEach { items[it.data] = it }
-        nextId = (loaded.maxOfOrNull { it.data.id } ?: 0) + 1
-        ready = true
-        cache.invalidate(pageToView)
+    private fun layers() = sheets.mapNotNull { s -> s.items?.let { Layer(s.area, it.values.toList()) } }
+
+    private fun changed(sheet: Sheet, area: RectF) {
+        area.offset(sheet.area.left, sheet.area.top)
+        cache.changed(area)
+        page.invalidate()
     }
 
-    /** Applies an undo or redo. */
+    /** Lays out the notebook's pages, keeping the ink already loaded. */
+    fun setPages(pages: List<Page>, show: Long? = null) {
+        val loaded = sheets.associateBy { it.page.id }
+        val width = pages.maxOf { it.size.width }
+        var y = 0f
+        sheets = pages.map { p ->
+            val left = (width - p.size.width) / 2
+            Sheet(p, RectF(left, y, left + p.size.width, y + p.size.height)).also { sheet ->
+                sheet.items = loaded[p.id]?.items
+                y += p.size.height + GAP
+            }
+        }
+        viewport.setContent(width, y - GAP)
+        current = -1
+        openAt = show
+        if (this.width > 0) updateMatrices()
+    }
+
+    fun indexOf(pageId: Long) = sheets.indexOfFirst { it.page.id == pageId }
+
+    val currentPage: Page? get() = sheets.getOrNull(current)?.page
+
+    fun isLoaded(pageId: Long) = sheets.any { it.page.id == pageId && it.items != null }
+
+    fun scrollToPage(index: Int) {
+        val sheet = sheets.getOrNull(index) ?: return
+        viewport.scrollTo(sheet.area.top)
+        updateMatrices()
+    }
+
+    /** Scrolls only if none of the page can be seen. */
+    fun reveal(pageId: Long) {
+        val sheet = sheets.getOrNull(indexOf(pageId)) ?: return
+        if (!RectF.intersects(visible(), sheet.area)) scrollToPage(indexOf(pageId))
+    }
+
+    /** Runs [then] once the page's ink is here. Only the latest request is kept. */
+    fun whenLoaded(pageId: Long, then: () -> Unit) {
+        if (isLoaded(pageId)) then() else waiting = pageId to then
+    }
+
+    private fun visible() = RectF(0f, 0f, width.toFloat(), height.toFloat()).also { viewToPage.mapRect(it) }
+
+    /** Loads the pages in and next to the view and forgets the others. */
+    private fun window() {
+        if (width == 0 || sheets.isEmpty()) return
+        val seen = visible()
+        val first = sheets.indexOfFirst { it.area.bottom > seen.top }.coerceAtLeast(0)
+        val last = sheets.indexOfLast { it.area.top < seen.bottom }.coerceAtLeast(first)
+        for ((i, sheet) in sheets.withIndex()) {
+            if (i < first - 1 || i > last + 1) {
+                if (i < first - 2 || i > last + 2) sheet.items = null
+                continue
+            }
+            if (sheet.items != null || sheet.loading) continue
+            sheet.loading = true
+            val started = SystemClock.uptimeMillis()
+            Store.load(sheet.page.id) { items -> loaded(sheet.page.id, items, started) }
+        }
+        val middle = seen.centerY()
+        val now = sheets.indexOfLast { it.area.top - GAP / 2 <= middle }.coerceAtLeast(0)
+        if (now != current) {
+            current = now
+            // Posted: this can run during layout, when text changes would be lost.
+            post { onPage(now) }
+        }
+    }
+
+    private fun loaded(pageId: Long, items: List<Item>?, started: Long) {
+        val sheet = sheets.firstOrNull { it.page.id == pageId } ?: return
+        if (sheet.items != null) return
+        if (items == null) {
+            // Left marked as loading, so it is not retried on every scroll and cannot be written on.
+            Toast.makeText(context, R.string.load_failed, Toast.LENGTH_LONG).show()
+            return
+        }
+        sheet.loading = false
+        val map = TreeMap<StrokeData, Item>(drawingOrder)
+        items.forEach {
+            map[it.data] = it
+            nextId = maxOf(nextId, it.data.id + 1)
+        }
+        sheet.items = map
+        Log.i("ReaNotes", "loaded ${items.size} strokes in ${SystemClock.uptimeMillis() - started} ms")
+        cache.invalidate(pageToView)
+        waiting?.takeIf { it.first == pageId }?.let {
+            waiting = null
+            it.second()
+        }
+    }
+
+    /** Applies an undo or redo to its page, which must be loaded. */
     fun apply(edit: Edit) {
+        val sheet = sheets.firstOrNull { it.page.id == edit.page } ?: return
+        val items = sheet.items ?: return
         val area = RectF()
         edit.removed.forEach { data -> items.remove(data)?.let { area.union(it.bounds) } }
         edit.added.forEach { data ->
@@ -114,25 +230,55 @@ class CanvasView(
             items[data] = item
             area.union(item.bounds)
         }
-        cache.changed(area)
-        page.invalidate()
+        changed(sheet, area)
     }
 
     /** True while a stroke or erase is under way; undo must wait. */
     val busy get() = penPointer != -1
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        // Turning the tablet keeps the place in the notebook.
+        val top = if (oldw > 0) visible().top else null
         viewport.resize(w.toFloat(), h.toFloat())
+        top?.let { viewport.scrollTo(it) }
         cache.resize(w, h)
         updateMatrices()
     }
 
     private fun updateMatrices() {
+        openAt?.let { id ->
+            if (width > 0) {
+                openAt = null
+                sheets.getOrNull(indexOf(id))?.let { viewport.scrollTo(it.area.top) }
+            }
+        }
         pageToView.setScale(viewport.scale, viewport.scale)
         pageToView.postTranslate(viewport.offsetX, viewport.offsetY)
         pageToView.invert(viewToPage)
+        window()
         cache.invalidate(pageToView)
         page.invalidate()
+    }
+
+    private val atEnd get() = viewport.offsetY + viewport.pageHeight * viewport.scale <= height - 11 * density
+
+    /** Pans, collecting any pull past the end of the last page. */
+    private fun pan(x: Float, y: Float, factor: Float, dx: Float, dy: Float) {
+        val before = viewport.offsetY
+        viewport.transform(x, y, factor, dx, dy)
+        if (factor == 1f) {
+            val unused = dy - (viewport.offsetY - before)
+            pull = if (pull > 0 && dy > 0) maxOf(0f, pull - dy)
+            else if (mayPull && atEnd && unused < 0) pull - unused else pull
+        }
+        updateMatrices()
+    }
+
+    private fun released() {
+        val add = pull > PULL_DP * density
+        pull = 0f
+        page.invalidate()
+        if (add) onAddPage()
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent) = true
@@ -146,7 +292,6 @@ class CanvasView(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (!ready) return true
         predictor.record(event)
         val action = event.actionMasked
         if (action == MotionEvent.ACTION_DOWN) {
@@ -154,6 +299,7 @@ class CanvasView(
             endPen(event, cancelled = true)
             palmLock = false
             fingers = 0
+            mayPull = atEnd
         }
         val index = event.actionIndex
         val type = event.getToolType(index)
@@ -172,6 +318,8 @@ class CanvasView(
                 }
         }
         if (penPointer == -1 && !penNear && !palmLock) moveFingers(event) else fingers = 0
+        if (action == MotionEvent.ACTION_CANCEL) pull = 0f
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) released()
         return true
     }
 
@@ -190,6 +338,10 @@ class CanvasView(
         val erasing = event.getToolType(index) == MotionEvent.TOOL_TYPE_ERASER ||
             event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0
         strokeTool = if (erasing) Tool.ERASER else toolState.tool
+        val at = floatArrayOf(event.getX(index), event.getY(index)).also { viewToPage.mapPoints(it) }
+        penSheet = sheets.firstOrNull { it.area.contains(at[0], at[1]) }
+        // Nothing may be written beside a page, or on one whose ink is not here yet.
+        if (strokeTool != Tool.HAND && penSheet?.items == null) return
         when (strokeTool) {
             Tool.ERASER -> {
                 eraseX = event.getX(index)
@@ -204,7 +356,12 @@ class CanvasView(
             }
             else -> {
                 response = if (strokeTool == Tool.PEN) toolState.pressureResponse else 1
-                shaped(event) { stroke = wet.startStroke(it, penPointer, toolState.brush(), viewToPage, Matrix()) }
+                val sheet = penSheet ?: return
+                val toSheet = Matrix(viewToPage).apply { postTranslate(-sheet.area.left, -sheet.area.top) }
+                shaped(event) { real ->
+                    stroke = wet.startStroke(real, penPointer, toolState.brush(), toSheet, Matrix())
+                        .also { wetPages[it] = sheet.page.id }
+                }
             }
         }
     }
@@ -221,11 +378,10 @@ class CanvasView(
             }
             predicted?.recycle()
         } else if (strokeTool == Tool.HAND) {
-            viewport.transform(0f, 0f, 1f, event.getX(index) - panX, event.getY(index) - panY)
+            pan(0f, 0f, 1f, event.getX(index) - panX, event.getY(index) - panY)
             panX = event.getX(index)
             panY = event.getY(index)
-            updateMatrices()
-        } else if (strokeTool == Tool.ERASER) {
+        } else if (strokeTool == Tool.ERASER && eraserShown) {
             for (h in 0 until event.historySize) {
                 erase(event.getHistoricalX(index, h), event.getHistoricalY(index, h))
             }
@@ -238,10 +394,13 @@ class CanvasView(
         if (penPointer == -1) return
         val id = stroke
         if (id != null) {
-            if (cancelled) wet.cancelStroke(id, event) else shaped(event) { wet.finishStroke(it, penPointer, id) }
+            if (cancelled) {
+                wetPages.remove(id)
+                wet.cancelStroke(id, event)
+            } else shaped(event) { wet.finishStroke(it, penPointer, id) }
         } else if (erased.isNotEmpty()) {
             // The whole sweep is saved and undone as one edit.
-            onEdit(Edit(pieces.toList(), erased.toList()))
+            penSheet?.let { onEdit(Edit(pieces.toList(), erased.toList(), it.page.id)) }
             erased.clear()
             pieces.clear()
         }
@@ -254,8 +413,11 @@ class CanvasView(
     }
 
     private fun erase(x: Float, y: Float) {
+        val sheet = penSheet ?: return
+        val items = sheet.items ?: return
         val p = floatArrayOf(eraseX, eraseY, x, y)
         viewToPage.mapPoints(p)
+        for (i in p.indices) p[i] -= if (i % 2 == 0) sheet.area.left else sheet.area.top
         eraseX = x
         eraseY = y
         val radius = toolState.eraserRadius * density / viewport.scale
@@ -278,7 +440,7 @@ class CanvasView(
                 area.union(item.bounds)
             }
         }
-        cache.changed(area)
+        changed(sheet, area)
     }
 
     private fun moveFingers(event: MotionEvent) {
@@ -308,8 +470,7 @@ class CanvasView(
         // Only move when the same number of fingers was down last time.
         if (n == fingers && action == MotionEvent.ACTION_MOVE) {
             val factor = if (n > 1 && spread > 0 && s > 0) s / spread else 1f
-            viewport.transform(x, y, factor, x - focusX, y - focusY)
-            updateMatrices()
+            pan(x, y, factor, x - focusX, y - focusY)
         }
         fingers = n
         focusX = x
@@ -319,35 +480,50 @@ class CanvasView(
 
     /** Scrolls with a mouse wheel. */
     fun scrollPage(dy: Float) {
-        viewport.transform(0f, 0f, 1f, 0f, dy * 48 * density)
-        updateMatrices()
+        pan(0f, 0f, 1f, 0f, dy * 48 * density)
+        pull = 0f
     }
 
     private inner class PageView(context: Context) : View(context) {
-        private val paper = Paint().apply { color = Color.WHITE }
+        private val paper = PaperDrawing()
         private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = density
             color = Color.rgb(0x50, 0x5A, 0x63)
         }
-        private val rule = Paint().apply { color = Color.rgb(0xDC, 0xE3, 0xEA) }
+        private val hint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            textSize = 14 * density
+            color = Color.rgb(0x50, 0x5A, 0x63)
+        }
+        private val clip = RectF()
 
         override fun onDraw(canvas: Canvas) {
-            canvas.save()
-            canvas.concat(pageToView)
-            canvas.drawRect(0f, 0f, PAGE_WIDTH, PAGE_HEIGHT, paper)
-            var y = RULE_SPACING * 3
-            while (y < PAGE_HEIGHT - RULE_SPACING) {
-                canvas.drawRect(0f, y, PAGE_WIDTH, y + 0.6f, rule)
-                y += RULE_SPACING
+            val seen = visible()
+            for (sheet in sheets) {
+                if (!RectF.intersects(seen, sheet.area)) continue
+                canvas.save()
+                canvas.concat(pageToView)
+                canvas.translate(sheet.area.left, sheet.area.top)
+                canvas.clipRect(0f, 0f, sheet.area.width(), sheet.area.height())
+                paper.draw(canvas, sheet.page)
+                canvas.restore()
             }
-            canvas.restore()
             canvas.save()
-            canvas.clipRect(viewport.offsetX, viewport.offsetY,
-                viewport.offsetX + PAGE_WIDTH * viewport.scale, viewport.offsetY + PAGE_HEIGHT * viewport.scale)
+            clip.set(0f, 0f, viewport.pageWidth, viewport.pageHeight)
+            pageToView.mapRect(clip)
+            canvas.clipRect(clip)
             cache.draw(canvas, pageToView)
             canvas.restore()
+            if (pull > 0) {
+                val text = if (pull > PULL_DP * density) R.string.release_to_add else R.string.pull_to_add
+                canvas.drawText(context.getString(text), width / 2f, height - 24 * density, hint)
+            }
             if (eraserShown) canvas.drawCircle(eraseX, eraseY, toolState.eraserRadius * density, ring)
         }
+    }
+
+    private companion object {
+        const val PULL_DP = 96
     }
 }

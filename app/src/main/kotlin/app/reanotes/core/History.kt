@@ -4,8 +4,8 @@
 package app.reanotes.core
 
 /** One undoable edit. */
-class Edit(val added: List<StrokeData>, val removed: List<StrokeData>) {
-    fun inverse() = Edit(removed, added)
+class Edit(val added: List<StrokeData>, val removed: List<StrokeData>, val page: Long = 0) {
+    fun inverse() = Edit(removed, added, page)
 }
 
 class History(private val limit: Int = 500) {
@@ -14,6 +14,15 @@ class History(private val limit: Int = 500) {
 
     val canUndo get() = done.isNotEmpty()
     val canRedo get() = undone.isNotEmpty()
+
+    /** Forgets edits to pages that no longer exist. */
+    fun keepPages(pages: Set<Long>) {
+        done.removeAll { it.page !in pages }
+        undone.removeAll { it.page !in pages }
+    }
+
+    /** The page the next undo or redo would change. */
+    fun nextPage(redo: Boolean): Long? = (if (redo) undone else done).lastOrNull()?.page
 
     fun record(edit: Edit) {
         done.addLast(edit)

@@ -4,7 +4,12 @@
 package app.reanotes.core
 
 /** Maps page to view: `view = page * scale + offset`. */
-class Viewport(val pageWidth: Float, val pageHeight: Float, private val margin: Float = 0f) {
+class Viewport(pageWidth: Float, pageHeight: Float, private val margin: Float = 0f) {
+    /** Size of the content: one page, or a column of them. */
+    var pageWidth = pageWidth
+        private set
+    var pageHeight = pageHeight
+        private set
     var scale = 1f
         private set
     var offsetX = 0f
@@ -24,6 +29,30 @@ class Viewport(val pageWidth: Float, val pageHeight: Float, private val margin: 
         scale = fit
         offsetX = (width - pageWidth * scale) / 2
         offsetY = margin
+        clamp()
+    }
+
+    /** The content changed size. The zoom relative to fitting its width is kept. */
+    fun setContent(contentWidth: Float, contentHeight: Float) {
+        if (contentWidth == pageWidth && contentHeight == pageHeight) return
+        val zoom = scale / fit
+        val widthChanged = contentWidth != pageWidth
+        pageWidth = contentWidth
+        pageHeight = contentHeight
+        if (width == 0f) return
+        if (widthChanged) {
+            val top = (margin - offsetY) / scale
+            fit = ((width - 2 * margin) / pageWidth).coerceAtLeast(0.01f)
+            scale = fit * zoom
+            offsetX = (width - pageWidth * scale) / 2
+            offsetY = margin - top * scale
+        }
+        clamp()
+    }
+
+    /** Puts content position [y] at the top of the view. */
+    fun scrollTo(y: Float) {
+        offsetY = margin - y * scale
         clamp()
     }
 
