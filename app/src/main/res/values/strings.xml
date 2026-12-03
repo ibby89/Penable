@@ -174,4 +174,8 @@
     <string name="export_protected">This PDF is protected, so its text cannot be kept selectable. Choose Flattened pictures.</string>
     <string name="saved">Saved</string>
     <string name="no_text">Scanned PDF: no text to search</string>
+    <string name="checking_size">Large PDF. Working out smaller sizes…</string>
+    <string name="keep_original">Keep original: %1$s</string>
+    <string name="high_quality">High quality: %1$s\nPictures at 220 dpi</string>
+    <string name="compact">Compact: %1$s\nPictures at 150 dpi</string>
 </resources>

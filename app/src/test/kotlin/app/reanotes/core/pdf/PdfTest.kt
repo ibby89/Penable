@@ -162,6 +162,17 @@ class PdfTest {
         assertTrue(pdf.text(0).isEmpty())
     }
 
+    @Test fun picturesCanBeChangedWhileCopying() {
+        val out = ByteArrayOutputStream()
+        PdfWriter(out).writePicture(100f, 50f, 40, 20) { _, row -> row.fill(7) }
+        val copy = ByteArrayOutputStream()
+        PdfWriter(copy).writeCopy(PdfFile(out.toByteArray())) { Stream(it.dict + ("Width" to 1), ByteArray(3)) }
+        val pdf = PdfFile(copy.toByteArray())
+        val picture = pdf.resolve(pdf.dict(pdf.dict(pdf.page(0)["Resources"])!!["XObject"])!!["P"]) as Stream
+        assertEquals(3, picture.data.size)
+        assertEquals(1L, picture.dict["Width"])
+    }
+
     @Test fun bookmarksJoinTheContents() {
         val out = write(PdfFile(plain()), bookmark = "اختبار")
         assertEquals(

@@ -186,4 +186,8 @@
     <string name="export_protected">ملف PDF هذا محمي، لذا لا يمكن إبقاء نصه قابلاً للتحديد. اختر الصور المسطّحة.</string>
     <string name="saved">تم الحفظ</string>
     <string name="no_text">ملف ممسوح ضوئيًا: لا نص للبحث</string>
+    <string name="checking_size">ملف PDF كبير. جارٍ حساب الأحجام الأصغر…</string>
+    <string name="keep_original">إبقاء الأصل: %1$s</string>
+    <string name="high_quality">جودة عالية: %1$s\nالصور بدقة 220 نقطة في البوصة</string>
+    <string name="compact">مضغوط: %1$s\nالصور بدقة 150 نقطة في البوصة</string>
 </resources>

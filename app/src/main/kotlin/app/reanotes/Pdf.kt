@@ -20,6 +20,7 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.text.InputType
+import android.text.format.Formatter
 import android.util.Log
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -174,11 +175,13 @@ object Pdf {
 class PdfImport(private val activity: Activity, private val parent: Long, private val done: (Long?) -> Unit) {
     private val ui = Handler(Looper.getMainLooper())
     private var last: Long? = null
+    private var remaining = listOf<Uri>()
 
     fun run(uris: List<Uri>) {
         if (uris.isEmpty()) return done(last)
         val uri = uris.first()
         val rest = uris.drop(1)
+        remaining = rest
         val doc = Store.library.newDocument()
         val file = Store.library.pdfFile(doc)
         io.execute {
@@ -208,23 +211,83 @@ class PdfImport(private val activity: Activity, private val parent: Long, privat
                     }
                 }
             }
+            val found = sizes.getOrNull()
+            val large = password == null && found != null && found.isNotEmpty() &&
+                Shrink.worthAsking(file.length(), found.size)
+            if (large) {
+                offer(doc, name, found!!)
+                return@execute
+            }
             if (sizes.isSuccess && password == null) Pdf.prepare(doc)
             ui.post {
                 val pages = sizes.getOrNull()
                 when {
-                    pages != null && pages.isNotEmpty() -> {
-                        var id = 0L
-                        Store.change({ id = createPdfNotebook(parent, name, doc, pages, password).id }) {
-                            last = id.takeIf { it != 0L }
-                            run(rest)
-                        }
-                    }
+                    pages != null && pages.isNotEmpty() -> create(doc, name, pages, password, rest)
                     // Android answers a protected file, or a wrong password, this way.
                     sizes.exceptionOrNull() is SecurityException && Build.VERSION.SDK_INT >= 35 ->
                         ask(doc, name, password != null, rest)
                     else -> failed(file, rest)
                 }
             }
+        }
+    }
+
+    private fun create(doc: Long, name: String, pages: List<Pair<Float, Float>>, password: String?, rest: List<Uri>) {
+        var id = 0L
+        Store.change({ id = createPdfNotebook(parent, name, doc, pages, password).id }) {
+            last = id.takeIf { it != 0L }
+            run(rest)
+        }
+    }
+
+    /**
+     * For a large file: makes both smaller copies, so that the choice shows real
+     * sizes, and keeps the one chosen. The file picked is never changed.
+     * Runs on the importing thread.
+     */
+    private fun offer(doc: Long, name: String, pages: List<Pair<Float, Float>>) {
+        val file = Store.library.pdfFile(doc)
+        var waiting: AlertDialog? = null
+        ui.post {
+            if (!activity.isDestroyed) {
+                waiting = AlertDialog.Builder(activity).setTitle(name).setMessage(R.string.checking_size)
+                    .setCancelable(false).show()
+            }
+        }
+        val longest = pages.maxOf { maxOf(it.first, it.second) }
+        val copies = Shrink.Level.entries.map { level ->
+            File(file.path + ".${level.name}").also { copy ->
+                runCatching { Shrink.write(file, copy, longest, level) }.onFailure {
+                    Log.w("ReaNotes", "not reduced: $it")
+                    copy.delete()
+                }
+            }
+        }
+        // A copy that failed or came out no smaller counts as the original.
+        val choices = listOf(file) + copies.map { if (it.isFile && it.length() < file.length()) it else file }
+
+        fun keep(chosen: File, password: String? = null) {
+            io.execute {
+                if (chosen != file) chosen.renameTo(file)
+                copies.forEach { it.delete() }
+                Pdf.prepare(doc)
+                ui.post { create(doc, name, pages, password, remaining) }
+            }
+        }
+        ui.post {
+            waiting?.dismiss()
+            if (activity.isDestroyed) return@post keep(file)
+            val labels = listOf(R.string.keep_original, R.string.high_quality, R.string.compact)
+                .mapIndexed { i, label ->
+                    activity.getString(label, Formatter.formatShortFileSize(activity, choices[i].length()))
+                }
+            var picked = 0
+            AlertDialog.Builder(activity)
+                .setTitle(name)
+                .setSingleChoiceItems(labels.toTypedArray(), 0) { _, which -> picked = which }
+                .setPositiveButton(R.string.import_pdf) { _, _ -> keep(choices[picked]) }
+                .setOnCancelListener { keep(file) }
+                .show()
         }
     }
 

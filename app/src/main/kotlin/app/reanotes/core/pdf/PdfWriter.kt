@@ -120,7 +120,9 @@ class PdfWriter(private val out: OutputStream, private val bookmarks: String = "
     private fun drain() {
         while (queue.isNotEmpty()) {
             val (source, num, ref) = queue.removeFirst()
-            put(ref, moved(source, source.get(num)))
+            var value = source.get(num)
+            if (value is Stream && value.dict["Subtype"] == Name("Image")) value = picture?.invoke(value) ?: value
+            put(ref, moved(source, value))
         }
     }
 
@@ -206,6 +208,15 @@ class PdfWriter(private val out: OutputStream, private val bookmarks: String = "
         // The page's own drawing is fenced off, so that its state does not leak into ours.
         page["Contents"] = listOf(add(Stream(emptyMap(), "q\n".toByteArray()))) + original +
             add(compressed(emptyMap(), content.toString()))
+    }
+
+    /** Changes a picture as it is copied, or null to leave it. */
+    private var picture: ((Stream) -> Stream?)? = null
+
+    /** A copy of every page of [source], with pictures passed through [change]. */
+    fun writeCopy(source: PdfFile, change: (Stream) -> Stream?) {
+        picture = change
+        write(source.pages.indices.map { OutPage(source, it, emptyList(), null) })
     }
 
     /**
