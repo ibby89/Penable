@@ -3,6 +3,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 package app.reanotes
 
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.net.Uri
 import android.graphics.Canvas
@@ -31,8 +32,13 @@ import app.reanotes.core.lassoed
 import app.reanotes.core.recoloured
 import app.reanotes.core.textOrder
 import app.reanotes.core.transformed
+import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
+
+private const val MIN_BOX = 60f // points
+private const val SNAP = 0.09f // radians, about five degrees
 
 /** What was last cut or copied, for as long as the app runs. */
 private object Clipboard {
@@ -58,9 +64,13 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
             strokes.forEach { all.union(it.bounds) }
             texts.forEach { all.union(it.bounds) }
         }
+        /** A box on its own keeps its frame turned with it. */
+        val single = texts.singleOrNull()?.takeIf { strokes.isEmpty() }
+        val frame: RectF = single?.frame ?: bounds
+        val angle = single?.box?.angle ?: 0f
     }
 
-    private enum class Drag { LOOP, MOVE, RESIZE, TURN, PASTE }
+    private enum class Drag { LOOP, MOVE, RESIZE, TURN, PASTE, LEFT, RIGHT }
 
     private val context = canvas.context
     private val density = context.resources.displayMetrics.density
@@ -78,6 +88,19 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
     private var moved = false
     /** Where Paste was asked for, in view coordinates. */
     private var pasteAt: PointF? = null
+    /** A box being widened or narrowed, as it will be. */
+    private var widened: TextItem? = null
+
+    var onEditText: (Sheet, TextItem) -> Unit = { _, _ -> }
+    var onStyle: (TextBox) -> Unit = {}
+
+    /** The one box selected, if that is all there is. */
+    val box: TextBox? get() = selected?.single?.box?.takeIf { it.picture == null }
+
+    fun restyle(next: TextBox) {
+        val s = selected ?: return
+        replace(s, emptyList(), listOf(next.copy(id = canvas.newId())))
+    }
 
     val active get() = selected != null
     val busy get() = drag != null
@@ -123,27 +146,60 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
     /** Would a finger there be moving the selection rather than the page? */
     fun grabs(x: Float, y: Float) = selected != null && handleAt(x, y) != null
 
-    private fun viewBounds(s: Selected) = RectF(s.bounds).apply {
-        offset(s.sheet.area.left, s.sheet.area.top)
-        canvas.pageToView.mapRect(this)
+    private fun toView(s: Selected, x: Float, y: Float): PointF {
+        val p = floatArrayOf(s.sheet.area.left + x, s.sheet.area.top + y)
+        canvas.pageToView.mapPoints(p)
+        return PointF(p[0], p[1])
     }
 
-    private fun corners(box: RectF) = listOf(
-        PointF(box.left, box.top), PointF(box.right, box.top),
-        PointF(box.right, box.bottom), PointF(box.left, box.bottom),
+    /** A page point of the selection's frame, turned as the frame is. */
+    private fun turnedPoint(s: Selected, x: Float, y: Float): PointF {
+        val p = floatArrayOf(x, y)
+        Matrix().apply {
+            setRotate(Math.toDegrees(s.angle.toDouble()).toFloat(), s.frame.centerX(), s.frame.centerY())
+        }.mapPoints(p)
+        return toView(s, p[0], p[1])
+    }
+
+    private fun corners(s: Selected) = s.frame.let {
+        listOf(
+            turnedPoint(s, it.left, it.top), turnedPoint(s, it.right, it.top),
+            turnedPoint(s, it.right, it.bottom), turnedPoint(s, it.left, it.bottom),
+        )
+    }
+
+    /** The handles that change a typed box's width. */
+    private fun sides(s: Selected) = if (s.single == null || s.single.box.picture != null) emptyList() else listOf(
+        turnedPoint(s, s.frame.left, s.frame.centerY()), turnedPoint(s, s.frame.right, s.frame.centerY()),
     )
 
-    /** Typed boxes cannot be turned, so a selection holding one has no turning handle. */
-    private fun turner(s: Selected, box: RectF) =
-        if (s.texts.isEmpty()) PointF(box.centerX(), box.bottom + 32 * density) else null
+    private fun turner(s: Selected) = turnedPoint(s, s.frame.centerX(), s.frame.bottom + 32 * density / canvas.scale)
+
+    private fun viewBounds(s: Selected): RectF {
+        val c = corners(s)
+        return RectF(c.minOf { it.x }, c.minOf { it.y }, c.maxOf { it.x }, c.maxOf { it.y })
+    }
 
     private fun handleAt(x: Float, y: Float): Drag? {
         val s = selected ?: return null
-        val box = viewBounds(s)
         val reach = 24 * density
-        turner(s, box)?.let { if (hypot(x - it.x, y - it.y) < reach) return Drag.TURN }
-        if (corners(box).any { hypot(x - it.x, y - it.y) < reach }) return Drag.RESIZE
-        return if (box.contains(x, y)) Drag.MOVE else null
+        fun on(p: PointF) = hypot(x - p.x, y - p.y) < reach
+        if (on(turner(s))) return Drag.TURN
+        if (corners(s).any(::on)) return Drag.RESIZE
+        val ends = sides(s)
+        // On a very short box the sides are close to the corners, which come first.
+        if (ends.isNotEmpty()) {
+            if (on(ends[0])) return Drag.LEFT
+            if (on(ends[1])) return Drag.RIGHT
+        }
+        val at = pagePoint(s.sheet, x, y)
+        val p = floatArrayOf(at.x, at.y)
+        Matrix().apply {
+            setRotate(-Math.toDegrees(s.angle.toDouble()).toFloat(), s.frame.centerX(), s.frame.centerY())
+        }.mapPoints(p)
+        // A thin line still needs room to be dragged by.
+        val room = RectF(s.frame).apply { inset(-8 * density / canvas.scale, -8 * density / canvas.scale) }
+        return if (room.contains(p[0], p[1])) Drag.MOVE else null
     }
 
     private fun pagePoint(sheet: Sheet, x: Float, y: Float): PointF {
@@ -162,11 +218,11 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
         if (s != null && handle != null) {
             drag = handle
             if (handle == Drag.RESIZE) {
-                val box = corners(viewBounds(s))
+                val box = corners(s)
                 val nearest = box.indices.minBy { hypot(x - box[it].x, y - box[it].y) }
                 val opposite = box[(nearest + 2) % 4]
                 pivot.set(pagePoint(s.sheet, opposite.x, opposite.y))
-            } else pivot.set(s.bounds.centerX(), s.bounds.centerY())
+            } else pivot.set(s.frame.centerX(), s.frame.centerY())
         } else {
             clear()
             drag = Drag.LOOP
@@ -196,6 +252,8 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
                 loop.add(x)
                 loop.add(y)
             }
+        } else if (kind == Drag.LEFT || kind == Drag.RIGHT) {
+            widen(x, y, kind == Drag.RIGHT)
         } else {
             val s = selected ?: return
             val from = pagePoint(s.sheet, startX, startY)
@@ -214,13 +272,36 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
                     val after = hypot(to.x - pivot.x, to.y - pivot.y)
                     Affine.scale((after / maxOf(before, 1f)).coerceIn(0.1f, 10f), pivot.x, pivot.y)
                 }
-                else -> Affine.turn(
-                    atan2(to.y - pivot.y, to.x - pivot.x) - atan2(from.y - pivot.y, from.x - pivot.x),
-                    pivot.x, pivot.y,
-                )
+                else -> {
+                    var turn = atan2(to.y - pivot.y, to.x - pivot.x) - atan2(from.y - pivot.y, from.x - pivot.x)
+                    // Close to level or upright means level or upright.
+                    val quarter = (PI / 2).toFloat()
+                    val total = s.angle + turn
+                    val nearest = Math.round(total / quarter) * quarter
+                    if (abs(total - nearest) < SNAP) turn = nearest - s.angle
+                    Affine.turn(turn, pivot.x, pivot.y)
+                }
             }
         }
         canvas.redraw()
+    }
+
+    /** The opposite side stays where it is, however the box is turned. */
+    private fun widen(x: Float, y: Float, right: Boolean) {
+        val s = selected ?: return
+        val item = s.single ?: return
+        val at = pagePoint(s.sheet, x, y)
+        val local = item.unturned(at.x, at.y)
+        val frame = item.frame
+        val width = maxOf(MIN_BOX, if (right) local[0] - frame.left else frame.right - local[0])
+        val left = if (right) frame.left else frame.right - width
+        val height = TextItem(item.box.copy(width = width)).frame.height()
+        // The new middle, found on the unturned box and carried round with it.
+        val middle = floatArrayOf(left + width / 2, frame.top + height / 2)
+        Matrix().apply {
+            setRotate(Math.toDegrees(item.box.angle.toDouble()).toFloat(), frame.centerX(), frame.centerY())
+        }.mapPoints(middle)
+        widened = TextItem(item.box.copy(x = middle[0] - width / 2, y = middle[1] - height / 2, width = width))
     }
 
     fun up(cancelled: Boolean) {
@@ -230,14 +311,19 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
         val s = selected
         when {
             kind == Drag.LOOP -> {
-                if (!cancelled && moved) pick() else if (!cancelled) pickAt(startX, startY, 10f, inside = true)
+                if (!cancelled && moved) pick() else if (!cancelled) pickAt(startX, startY)
                 loop.clear()
             }
             kind == Drag.PASTE -> {}
             s != null && moved -> {
-                if (cancelled) putBack(s) else commit(s)
+                val wider = widened
+                if (cancelled) putBack(s) else if (wider != null) {
+                    putBack(s)
+                    replace(s, emptyList(), listOf(wider.box.copy(id = canvas.newId())))
+                } else commit(s)
             }
         }
+        widened = null
         layout()
         canvas.redraw()
     }
@@ -263,7 +349,7 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
         replace(
             s,
             s.strokes.map { it.data.transformed(change, canvas.newId()) },
-            s.texts.map { it.box.transformed(change, canvas.newId()) },
+            s.texts.map { it.box.transformed(change, canvas.newId(), height = it.frame.height()) },
         )
     }
 
@@ -304,11 +390,11 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
     }
 
     /**
-     * Opens the shape or picture at (x, y) in the view for moving, resizing and
-     * turning. [near] is how close to a shape's line counts, in dp; [inside] lets a
-     * point within a closed shape or a picture count too. [except] is ignored.
+     * Selects the object at (x, y) in the view: a shape by its line (anywhere inside
+     * if filled), or a picture or typed box. [near] is how close to a line counts, in
+     * dp; [boxes] false leaves pictures and typed boxes alone. [except] is ignored.
      */
-    fun pickAt(x: Float, y: Float, near: Float, inside: Boolean, except: Long = 0): Boolean {
+    fun pickAt(x: Float, y: Float, near: Float = 12f, boxes: Boolean = true, except: Long = 0): Boolean {
         val p = floatArrayOf(x, y).also { canvas.viewToPage.mapPoints(it) }
         val sheet = canvas.sheets.firstOrNull { it.area.contains(p[0], p[1]) } ?: return false
         val items = sheet.items ?: return false
@@ -320,20 +406,18 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
         val hit = items.values.filter {
             val d = it.data
             d.tool.isShape && d.id != except && (
-                d.hitBy(px, py, px, py, radius) || (inside && inside(line(d), px, py))
+                d.hitBy(px, py, px, py, radius) || (d.tool == Tool.SHAPE_FILL && inside(line(d), px, py))
                 )
         }.minByOrNull { it.bounds.width() * it.bounds.height() }
-        val picture = if (hit != null || !inside) null else sheet.texts.values.lastOrNull {
-            it.box.picture != null && it.bounds.contains(px, py)
-        }
-        if (hit == null && picture == null) return false
+        val box = if (hit != null || !boxes) null else sheet.texts.values.lastOrNull { it.contains(px, py) }
+        if (hit == null && box == null) return false
         clear()
         // A shape's fill and its outline have the same corners and go together.
         val whole = if (hit == null) emptyList() else {
             val corners = line(hit.data)
             items.values.filter { it.data.tool.isShape && line(it.data).contentEquals(corners) }
         }
-        selected = Selected(sheet, whole, listOfNotNull(picture))
+        selected = Selected(sheet, whole, listOfNotNull(box))
         layout()
         canvas.redraw()
         return true
@@ -352,6 +436,7 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
         canvas.removeCallbacks(longPress)
         if (drag != null && moved && drag != Drag.LOOP) selected?.let(::putBack)
         drag = null
+        widened = null
         loop.clear()
         pasteAt = null
         val had = selected != null
@@ -361,6 +446,10 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
     }
 
     private fun copy(s: Selected) {
+        // A typed box's words can also be pasted into other apps.
+        s.single?.box?.takeIf { it.picture == null }?.let {
+            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(null, it.text))
+        }
         Clipboard.strokes = s.strokes.map { it.data }.sortedWith(drawingOrder)
         Clipboard.texts = s.texts.map { it.box }.sortedWith(textOrder)
         Clipboard.x = s.bounds.centerX()
@@ -420,11 +509,11 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
     /** A quarter turn about the middle. */
     private fun rotate(s: Selected, item: TextItem) {
         val picture = item.box.picture ?: return
-        val width = item.bounds.height()
-        val height = item.bounds.width()
+        val width = item.frame.height()
+        val height = item.frame.width()
         val next = item.box.copy(
             id = canvas.newId(), width = width,
-            x = item.bounds.centerX() - width / 2, y = item.bounds.centerY() - height / 2,
+            x = item.frame.centerX() - width / 2, y = item.frame.centerY() - height / 2,
             picture = picture.copy(turn = (picture.turn + 1) % 4),
         )
         replace(s, emptyList(), listOf(next))
@@ -438,15 +527,24 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
             if (selected !== s) return@cropPicture
             val before = old.shownCrop()
             val after = next.shownCrop()
-            val full = item.bounds.width() / (before[2] - before[0])
-            val tall = item.bounds.height() / (before[3] - before[1])
+            val frame = item.frame
+            val full = frame.width() / (before[2] - before[0])
+            val tall = frame.height() / (before[3] - before[1])
+            val width = full * (after[2] - after[0])
+            val height = tall * (after[3] - after[1])
+            val middle = floatArrayOf(
+                frame.left + full * (after[0] - before[0]) + width / 2,
+                frame.top + tall * (after[1] - before[1]) + height / 2,
+            )
+            Matrix().apply {
+                setRotate(Math.toDegrees(item.box.angle.toDouble()).toFloat(), frame.centerX(), frame.centerY())
+            }.mapPoints(middle)
             replace(
                 s, emptyList(),
                 listOf(
                     item.box.copy(
-                        id = canvas.newId(), picture = next, width = full * (after[2] - after[0]),
-                        x = item.box.x + full * (after[0] - before[0]),
-                        y = item.box.y + tall * (after[1] - before[1]),
+                        id = canvas.newId(), picture = next, width = width,
+                        x = middle[0] - width / 2, y = middle[1] - height / 2,
                     ),
                 ),
             )
@@ -478,7 +576,19 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
         val picture = s?.let(::onePicture)
         val actions: List<Pair<Int, () -> Unit>> = if (s == null) {
             listOf(R.string.paste to { pasteAt?.let(::paste) ?: Unit })
-        } else if (picture != null) listOf(
+        } else if (s.single != null && s.single.box.picture == null) listOf(
+            R.string.edit to {
+                val item = s.single
+                clear()
+                onEditText(s.sheet, item)
+            },
+            R.string.style to { onStyle(s.single.box) },
+            R.string.copy to { copy(s); clear() },
+            R.string.duplicate to { add(s.sheet, emptyList(), listOf(s.single.box), Affine.move(16f, 16f)) },
+            R.string.to_front to { restack(s, s.single, true) },
+            R.string.to_back to { restack(s, s.single, false) },
+            R.string.delete to { delete(s) },
+        ) else if (picture != null) listOf(
             R.string.crop to { crop(s, picture) },
             R.string.rotate to { rotate(s, picture) },
             R.string.to_front to { restack(s, picture, true) },
@@ -569,17 +679,20 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
             c.concat(canvas.pageToView)
             c.translate(s.sheet.area.left, s.sheet.area.top)
             c.concat(matrix)
-            paintPage(c, s.texts, s.strokes)
+            paintPage(c, widened?.let(::listOf) ?: s.texts, s.strokes)
             c.restore()
             return
         }
-        val box = viewBounds(s)
-        c.drawRect(box, outline)
-        turner(s, box)?.let {
-            c.drawLine(box.centerX(), box.bottom, it.x, it.y, rim)
-            c.drawCircle(it.x, it.y, 10 * density, solid)
-        }
-        for (p in corners(box)) {
+        val box = corners(s)
+        path.rewind()
+        path.moveTo(box[0].x, box[0].y)
+        for (i in 1..3) path.lineTo(box[i].x, box[i].y)
+        path.close()
+        c.drawPath(path, outline)
+        val turn = turner(s)
+        c.drawLine((box[2].x + box[3].x) / 2, (box[2].y + box[3].y) / 2, turn.x, turn.y, rim)
+        c.drawCircle(turn.x, turn.y, 10 * density, solid)
+        for (p in box + sides(s)) {
             c.drawCircle(p.x, p.y, 8 * density, knob)
             c.drawCircle(p.x, p.y, 8 * density, rim)
         }

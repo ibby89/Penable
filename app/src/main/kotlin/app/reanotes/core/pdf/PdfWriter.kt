@@ -236,10 +236,13 @@ class PdfWriter(private val out: OutputStream, private val bookmarks: String = "
     }
 
     /** The same for a three-colour JPEG, which goes in as it is. */
-    fun writeJpeg(width: Float, height: Float, columns: Int, rows: Int, jpeg: ByteArray) =
-        picturePage(width, height, columns, rows, "DCTDecode", jpeg)
+    fun writeJpeg(width: Float, height: Float, columns: Int, rows: Int, jpeg: ByteArray, clip: FloatArray? = null) =
+        picturePage(width, height, columns, rows, "DCTDecode", jpeg, clip)
 
-    private fun picturePage(width: Float, height: Float, columns: Int, rows: Int, filter: String, data: ByteArray) {
+    /** [clip] is x,y pairs from the top left; only inside it is the picture seen. */
+    private fun picturePage(
+        width: Float, height: Float, columns: Int, rows: Int, filter: String, data: ByteArray, clip: FloatArray? = null,
+    ) {
         emit("%PDF-1.7\n")
         val catalog = reserve()
         val tree = reserve()
@@ -254,7 +257,10 @@ class PdfWriter(private val out: OutputStream, private val bookmarks: String = "
         )
         val w = num(width.toDouble())
         val h = num(height.toDouble())
-        val content = add(compressed(emptyMap(), "q $w 0 0 $h 0 0 cm /P Do Q\n"))
+        val path = if (clip == null) "" else (clip.indices step 2).joinToString("") {
+            "${num(clip[it].toDouble())} ${num((height - clip[it + 1]).toDouble())} ${if (it == 0) "m" else "l"} "
+        } + "h W n "
+        val content = add(compressed(emptyMap(), "q $path$w 0 0 $h 0 0 cm /P Do Q\n"))
         val page = add(
             mapOf(
                 "Type" to Name("Page"), "Parent" to tree, "MediaBox" to listOf(0, 0, width.toDouble(), height.toDouble()),

@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Rect
+import android.graphics.Matrix
 import android.graphics.Bitmap
 import app.reanotes.core.Picture
 import android.graphics.Typeface
@@ -223,16 +224,43 @@ class TextItem(val box: TextBox, pixels: Bitmap? = null) {
         .setBreakStrategy(LineBreaker.BREAK_STRATEGY_SIMPLE)
         .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
         .build()
-    val bounds = RectF(
+    /** The box as it would lie unturned. */
+    val frame = RectF(
         box.x, box.y, box.x + box.width,
         box.y + (box.picture?.let { box.width * it.shape } ?: ((layout.height + 2 * PAD_Y) / UNITS)),
     )
+    private val turn = Matrix().apply {
+        setRotate(Math.toDegrees(box.angle.toDouble()).toFloat(), frame.centerX(), frame.centerY())
+    }
+    /** Everything the turned box covers. */
+    val bounds = RectF(frame).also { if (box.angle != 0f) turn.mapRect(it) }
+
+    /** A page point as it lies on the unturned box. */
+    fun unturned(x: Float, y: Float): FloatArray {
+        val p = floatArrayOf(x, y)
+        if (box.angle != 0f) Matrix().also { turn.invert(it) }.mapPoints(p)
+        return p
+    }
+
+    /** The turned box's corners, measured from the top left of [bounds]. */
+    fun corners(): FloatArray {
+        val p = floatArrayOf(
+            frame.left, frame.top, frame.right, frame.top, frame.right, frame.bottom, frame.left, frame.bottom,
+        )
+        turn.mapPoints(p)
+        for (i in p.indices) p[i] -= if (i % 2 == 0) bounds.left else bounds.top
+        return p
+    }
+
+    fun contains(x: Float, y: Float) = unturned(x, y).let { frame.contains(it[0], it[1]) }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = box.background }
 
     /** The paragraph whose tick box is at page position (x, y), if any. */
     fun checkboxAt(x: Float, y: Float): Int? {
-        val u = (x - box.x) * UNITS - PAD_X
-        val v = (y - box.y) * UNITS - PAD_Y
+        if (box.picture != null) return null
+        val (px, py) = unturned(x, y)
+        val u = (px - box.x) * UNITS - PAD_X
+        val v = (py - box.y) * UNITS - PAD_Y
         if (v < 0 || v >= layout.height) return null
         val line = layout.getLineForVertical(v.toInt())
         val start = layout.getLineStart(line)
@@ -260,7 +288,10 @@ class TextItem(val box: TextBox, pixels: Bitmap? = null) {
                 path.computeBounds(it, true)
             }
             r.offset(PAD_X.toFloat(), PAD_Y.toFloat())
-            RectF(r.left / UNITS, r.top / UNITS, r.right / UNITS, r.bottom / UNITS).apply { offset(box.x, box.y) }
+            RectF(r.left / UNITS, r.top / UNITS, r.right / UNITS, r.bottom / UNITS).apply {
+                offset(box.x, box.y)
+                if (box.angle != 0f) turn.mapRect(this)
+            }
         }
     }
 
@@ -268,22 +299,38 @@ class TextItem(val box: TextBox, pixels: Bitmap? = null) {
     /** [onBackground] paints what belongs between a box's colour and its words. */
     @Synchronized
     fun draw(canvas: Canvas, onBackground: ((Canvas) -> Unit)? = null) {
+        canvas.save()
+        canvas.concat(turn)
+        // What lies behind or over the box stays where it is on the page.
+        val page = onBackground?.let { paint ->
+            { c: Canvas ->
+                c.save()
+                c.concat(Matrix().also { turn.invert(it) })
+                paint(c)
+                c.restore()
+            }
+        }
+        drawUnturned(canvas, page)
+        canvas.restore()
+    }
+
+    private fun drawUnturned(canvas: Canvas, onBackground: ((Canvas) -> Unit)?) {
         box.picture?.let {
             drawPicture(canvas, it)
             // Highlighting goes over a picture, as ink does.
             if (onBackground != null) {
                 canvas.save()
-                canvas.clipRect(bounds)
+                canvas.clipRect(frame)
                 onBackground(canvas)
                 canvas.restore()
             }
             return
         }
         if (box.background != 0) {
-            canvas.drawRoundRect(bounds, 4f, 4f, fill)
+            canvas.drawRoundRect(frame, 4f, 4f, fill)
             if (onBackground != null) {
                 canvas.save()
-                canvas.clipRect(bounds)
+                canvas.clipRect(frame)
                 onBackground(canvas)
                 canvas.restore()
             }
@@ -300,7 +347,7 @@ class TextItem(val box: TextBox, pixels: Bitmap? = null) {
         val pixels = bitmap
         if (pixels == null) {
             // A missing picture is shown as the space it took.
-            canvas.drawRect(bounds, Paint().apply { color = 0xFFD5DADD.toInt() })
+            canvas.drawRect(frame, Paint().apply { color = 0xFFD5DADD.toInt() })
             return
         }
         val source = Rect(
@@ -308,10 +355,10 @@ class TextItem(val box: TextBox, pixels: Bitmap? = null) {
             (picture.right * pixels.width).toInt(), (picture.bottom * pixels.height).toInt(),
         )
         val sideways = picture.turn % 2 == 1
-        val w = if (sideways) bounds.height() else bounds.width()
-        val h = if (sideways) bounds.width() else bounds.height()
+        val w = if (sideways) frame.height() else frame.width()
+        val h = if (sideways) frame.width() else frame.height()
         canvas.save()
-        canvas.translate(bounds.centerX(), bounds.centerY())
+        canvas.translate(frame.centerX(), frame.centerY())
         canvas.rotate(picture.turn * 90f)
         canvas.drawBitmap(pixels, source, RectF(-w / 2, -h / 2, w / 2, h / 2), Paint(Paint.FILTER_BITMAP_FLAG))
         canvas.restore()

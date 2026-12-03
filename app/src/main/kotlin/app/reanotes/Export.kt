@@ -49,7 +49,7 @@ class Export(private val context: Context, private val progress: (Int, Int) -> U
         // by us, because Android's PDF writer makes pictures its engine miscolours.
         val styled = if (typed.isEmpty()) null else drawn(typed.map { it.bounds.width() to it.bounds.height() }) { i, canvas ->
             val item = typed[i]
-            canvas.translate(-item.box.x, -item.box.y)
+            canvas.translate(-item.bounds.left, -item.bounds.top)
             item.draw(canvas) { c -> highlight(c, under[boxes.indexOf(item)]) }
         }
         val looks = boxes.mapIndexed { i, item ->
@@ -102,7 +102,7 @@ class Export(private val context: Context, private val progress: (Int, Int) -> U
         // As many pixels as the part shown has.
         val across = if (picture.turn % 2 == 0) full.width * (picture.right - picture.left)
         else full.height * (picture.bottom - picture.top)
-        val scale = minOf(across / item.bounds.width(), MAX_PIXELS / maxOf(item.bounds.width(), item.bounds.height()))
+        val scale = minOf(across / item.frame.width(), MAX_PIXELS / maxOf(item.bounds.width(), item.bounds.height()))
         val bitmap = Bitmap.createBitmap(
             maxOf(1, (item.bounds.width() * scale).roundToInt()),
             maxOf(1, (item.bounds.height() * scale).roundToInt()), Bitmap.Config.ARGB_8888,
@@ -111,11 +111,13 @@ class Export(private val context: Context, private val progress: (Int, Int) -> U
         // See-through parts become white.
         canvas.drawColor(Color.WHITE)
         canvas.scale(bitmap.width / item.bounds.width(), bitmap.height / item.bounds.height())
-        canvas.translate(-box.x, -box.y)
+        canvas.translate(-item.bounds.left, -item.bounds.top)
         item.draw(canvas) { highlight(it, highlights) }
         val jpeg = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
         to.outputStream().use {
-            PdfWriter(it).writeJpeg(item.bounds.width(), item.bounds.height(), bitmap.width, bitmap.height, jpeg)
+            // A turned picture is clipped to itself, so the corners around it stay clear.
+            val corners = if (box.angle == 0f) null else item.corners()
+            PdfWriter(it).writeJpeg(item.bounds.width(), item.bounds.height(), bitmap.width, bitmap.height, jpeg, corners)
         }
         bitmap.recycle()
         full.recycle()

@@ -118,7 +118,7 @@ class SeedActivity : Activity() {
             Journal(library.pageFile(at)).apply {
                 load()
                 append(Edit(emptyList(), emptyList(), addedText = listOf(
-                    TextBox(900_000, 900_000, 100f, 330f, 320f, "", picture = app.reanotes.core.Picture(name, 0.75f)),
+                    TextBox(900_000, 900_000, 100f, 330f, 320f, "", picture = app.reanotes.core.Picture(name, 0.75f), angle = intent.getFloatExtra("angle", 0f)),
                 )))
                 close()
             }

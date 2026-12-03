@@ -113,7 +113,6 @@ class CanvasView(
     private var keyboard = 0
     /** The gesture in progress is being used on text boxes. */
     private var textPointer = false
-    private var fingerOnText = false
     private var toEditor = false
     private val doubleTap by lazy { DoubleTap(context) }
     /** Closer together than a finger's, so that dots in writing are not taken for it. */
@@ -124,10 +123,12 @@ class CanvasView(
     private var dot: Pair<Long, StrokeData>? = null
     /** A dot was removed as part of a double tap: undo should not know of it. */
     var onDiscard: (Edit) -> Unit = {}
-    /** A finger tap that will put the selection away, unless it turns into something else. */
-    private var dismissing = false
-    private var dismissX = 0f
-    private var dismissY = 0f
+    /** A finger that may turn out to be a tap. */
+    private var tapping = false
+    private var tapX = 0f
+    private var tapY = 0f
+    private var penDownX = 0f
+    private var penDownY = 0f
     val text: TextTool
     private val selection: PdfSelect
     private val lasso: Lasso
@@ -162,6 +163,16 @@ class CanvasView(
         selection = PdfSelect(this)
         lasso = Lasso(this, toolState)
         shapes = ShapeDraw(this, toolState)
+        lasso.onEditText = { sheet, item -> text.edit(sheet, item) }
+        lasso.onStyle = { text.onStyle(it) }
+        text.selectAt = { x, y -> lasso.pickAt(x, y) }
+        text.selected = { lasso.box }
+        text.restyleSelected = lasso::restyle
+        text.deselect = {
+            val had = lasso.active
+            lasso.clear()
+            had
+        }
         shapes.onSnap = {
             stroke?.let {
                 wetPages.remove(it)
@@ -383,7 +394,6 @@ class CanvasView(
             area.union(item.bounds)
         }
         changed(sheet, area)
-        text.prune()
     }
 
     /** True while a stroke or erase is under way; undo must wait. */
@@ -571,18 +581,15 @@ class CanvasView(
             mayPull = atEnd && !text.active
             textPointer = false
             val finger = event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER
-            // A finger on the selected box drags it instead of the page.
-            fingerOnText = finger && !penNear && toolState.tool == Tool.TEXT && text.grabs(event.x, event.y)
-            if (finger && !penNear) {
-                if (toolState.tool == Tool.TEXT) text.down(event.x, event.y)
-            }
-            // A finger on the lasso's selection drags it instead of the page.
+            // A finger on the selection drags it instead of the page, unless the pencil is near.
             fingerOnLasso = finger && !penNear && lasso.grabs(event.x, event.y)
-            dismissing = finger && lasso.active && !lasso.grabs(event.x, event.y)
-            dismissX = event.x
-            dismissY = event.y
+            tapping = finger
+            tapX = event.x
+            tapY = event.y
         }
-        finishDismiss(event)
+        // Fed every touch, so that a second tap on what the first selected still counts.
+        val tapped = doubleTap.feed(event)
+        val single = fingerTapped(event)
         if (fingerOnLasso) {
             // A second finger means the page was meant after all.
             if (action == MotionEvent.ACTION_POINTER_DOWN) {
@@ -590,6 +597,7 @@ class CanvasView(
                 fingerOnLasso = false
             } else {
                 lasso.touch(event, 0)
+                if (tapped) fingerDoubleTap(event.x, event.y) else if (single) fingerTap(event.x, event.y)
                 return true
             }
         }
@@ -613,38 +621,46 @@ class CanvasView(
                 }
         }
         if (selecting(event)) return true
-        val tapped = doubleTap.feed(event)
-        if (penPointer == -1 && !palmLock && !penNear && event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER) {
-            fingerText(event)
+        // Taps work even with the pencil held close by.
+        if (penPointer == -1) {
+            if (tapped) fingerDoubleTap(event.x, event.y) else if (single) fingerTap(event.x, event.y)
         }
-        // A double tap works even with the pencil held close by.
-        if (tapped && penPointer == -1) fingerDoubleTap(event.x, event.y)
-        if (penPointer == -1 && !penNear && !palmLock && !fingerOnText) moveFingers(event) else fingers = 0
+        if (penPointer == -1 && !penNear && !palmLock) moveFingers(event) else fingers = 0
         if (action == MotionEvent.ACTION_CANCEL) pull = 0f
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) released()
         return true
     }
 
-    /** A single finger tap away from the selection closes it, even with the pencil hovering. */
-    private fun finishDismiss(event: MotionEvent) {
-        if (!dismissing) return
+    /** True when [event] is the lift of a short, still, single finger. */
+    private fun fingerTapped(event: MotionEvent): Boolean {
+        if (!tapping) return false
         when (event.actionMasked) {
-            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> dismissing = false
-            MotionEvent.ACTION_MOVE ->
-                if (hypot(event.x - dismissX, event.y - dismissY) > touchSlop) dismissing = false
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> tapping = false
+            MotionEvent.ACTION_MOVE -> if (hypot(event.x - tapX, event.y - tapY) > touchSlop) tapping = false
             MotionEvent.ACTION_UP -> {
-                dismissing = false
-                val held = event.eventTime - event.downTime
-                if (!palmLock && held < 300) lasso.clear()
+                tapping = false
+                return !palmLock && event.eventTime - event.downTime < 300 &&
+                    event.flags and MotionEvent.FLAG_CANCELED == 0
             }
         }
+        return false
+    }
+
+    /** One finger tap selects the object there, or closes what is open. See GESTURES.md. */
+    private fun fingerTap(x: Float, y: Float) {
+        if (text.editor != null) return text.finish()
+        // With the Text tool a tap on empty page also starts a box.
+        if (toolState.tool == Tool.TEXT) return text.tap(x, y)
+        // A tap on what is already selected leaves it be.
+        if (!text.tick(x, y) && !lasso.grabs(x, y) && !lasso.pickAt(x, y, 16f)) lasso.clear()
     }
 
     /** What a finger's double tap does: open the object there, or else change the zoom. See GESTURES.md. */
     private fun fingerDoubleTap(x: Float, y: Float) {
-        if (text.doubleTap(x, y)) return
         if (text.editor != null) return
-        if (lasso.pickAt(x, y, 16f, inside = true)) return
+        if (text.doubleTap(x, y)) return
+        // The first tap has already selected it.
+        if (lasso.pickAt(x, y, 16f)) return
         viewport.toggleFit(x, y)
         updateMatrices()
     }
@@ -656,11 +672,19 @@ class CanvasView(
     private fun penOpens(event: MotionEvent): Boolean {
         val tool = toolState.tool
         val writing = tool == Tool.PEN || tool == Tool.HIGHLIGHTER
-        if (strokeTool == Tool.ERASER || tool == Tool.ERASER || tool == Tool.TEXT) return false
+        if (tool == Tool.ERASER || (penPointer != -1 && strokeTool == Tool.ERASER)) return false
         val first = dot?.takeIf { writing }
         val x = event.x
         val y = event.y
-        if (!lasso.pickAt(x, y, if (writing) 8f else 14f, inside = !writing, except = first?.second?.id ?: 0)) return false
+        // While writing, only shapes open; otherwise a typed box is edited.
+        if (!writing && text.editor == null && text.doubleTap(x, y)) {
+            textPointer = false
+            endPen(event, cancelled = true)
+            return true
+        }
+        val picked = lasso.pickAt(x, y, if (writing) 8f else 14f, boxes = !writing, except = first?.second?.id ?: 0)
+        if (!picked) return false
+        textPointer = false
         endPen(event, cancelled = true)
         first?.let { (pageId, data) ->
             val sheet = sheets.firstOrNull { it.page.id == pageId }
@@ -726,38 +750,6 @@ class CanvasView(
         page.invalidate()
     }
 
-    private var fingerMoved = false
-    private var fingerX = 0f
-    private var fingerY = 0f
-
-    /** With the text tool a finger taps and drags boxes; otherwise a tap just ends editing. */
-    private fun fingerText(event: MotionEvent) {
-        val textTool = toolState.tool == Tool.TEXT
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                fingerMoved = false
-                fingerX = event.x
-                fingerY = event.y
-            }
-            MotionEvent.ACTION_POINTER_DOWN -> {
-                if (fingerOnText) text.up(cancelled = true)
-                fingerOnText = false
-                fingerMoved = true
-            }
-            MotionEvent.ACTION_MOVE -> {
-                if (hypot(event.x - fingerX, event.y - fingerY) > touchSlop) fingerMoved = true
-                if (fingerOnText) text.move(event.x, event.y)
-            }
-            MotionEvent.ACTION_UP -> when {
-                fingerOnText -> text.up(cancelled = false)
-                fingerMoved -> {}
-                textTool -> text.up(cancelled = false)
-                else -> text.finish()
-            }
-            MotionEvent.ACTION_CANCEL -> if (fingerOnText) text.up(cancelled = true)
-        }
-    }
-
     /** Passes the event on with the chosen pressure response applied. */
     private inline fun shaped(event: MotionEvent, use: (MotionEvent) -> Unit) {
         if (response == 1) return use(event)
@@ -773,7 +765,10 @@ class CanvasView(
         val erasing = event.getToolType(index) == MotionEvent.TOOL_TYPE_ERASER ||
             event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0
         strokeTool = if (erasing) Tool.ERASER else toolState.tool
-        if (strokeTool == Tool.TEXT) {
+        penDownX = event.getX(index)
+        penDownY = event.getY(index)
+        val grabbed = strokeTool != Tool.ERASER && lasso.active && lasso.grabs(penDownX, penDownY)
+        if (strokeTool == Tool.TEXT && !grabbed) {
             textPointer = true
             text.down(event.getX(index), event.getY(index))
             return
@@ -781,8 +776,7 @@ class CanvasView(
         // Writing elsewhere ends typing.
         text.finish()
         // An open selection is moved by the pencil whatever the tool, unless it is erasing.
-        val onSelection = strokeTool != Tool.ERASER && lasso.active && lasso.grabs(event.getX(index), event.getY(index))
-        if (strokeTool == Tool.LASSO || onSelection) {
+        if (strokeTool == Tool.LASSO || grabbed) {
             lassoPointer = true
             lasso.down(event.getX(index), event.getY(index))
             return
@@ -884,6 +878,11 @@ class CanvasView(
             eraserShown = false
             page.invalidate()
         }
+        // With the shapes or hand tool a tap of the pencil selects, as a finger's does.
+        val index = event.findPointerIndex(penPointer)
+        if (!cancelled && (strokeTool == Tool.SHAPE || strokeTool == Tool.HAND) && index >= 0 &&
+            hypot(event.getX(index) - penDownX, event.getY(index) - penDownY) <= touchSlop
+        ) lasso.pickAt(penDownX, penDownY)
         stroke = null
         penPointer = -1
     }

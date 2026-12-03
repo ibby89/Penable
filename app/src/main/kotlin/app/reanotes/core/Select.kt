@@ -66,10 +66,18 @@ fun StrokeData.transformed(m: Affine, id: Long, order: Long = this.order): Strok
 
 fun StrokeData.recoloured(color: Int, id: Long) = StrokeData(id, tool, color, size, samples, order)
 
-/** A box can be moved and scaled but not turned: [m]'s rotation is ignored. */
-fun TextBox.transformed(m: Affine, id: Long, order: Long = this.order): TextBox {
+/** [height] is the box's height as laid out, needed to turn it about its middle. */
+fun TextBox.transformed(m: Affine, id: Long, order: Long = this.order, height: Float = 0f): TextBox {
     val s = m.scale
-    return copy(id = id, order = order, x = m.x(x, y), y = m.y(x, y), width = width * s, size = size * s)
+    if (m.angle == 0f) return copy(id = id, order = order, x = m.x(x, y), y = m.y(x, y), width = width * s, size = size * s)
+    val cx = x + width / 2
+    val cy = y + height / 2
+    var turned = (angle + m.angle) % (2 * Math.PI).toFloat()
+    if (kotlin.math.abs(turned) < 0.001f) turned = 0f
+    return copy(
+        id = id, order = order, x = m.x(cx, cy) - width * s / 2, y = m.y(cx, cy) - height * s / 2,
+        width = width * s, size = size * s, angle = turned,
+    )
 }
 
 /** Distance from a point to a line of x,y pairs. */

@@ -46,6 +46,8 @@ data class TextBox(
     val rtl: Boolean = false,
     /** A box with a picture shows it instead of words. */
     val picture: Picture? = null,
+    /** Clockwise turn in radians about the box's middle. */
+    val angle: Float = 0f,
 )
 
 val textOrder: Comparator<TextBox> = compareBy({ it.order }, { it.id })
@@ -162,13 +164,15 @@ fun encodeText(box: TextBox): ByteArray {
         val lists = box.lists.dropLastWhile { it == ListKind.NONE }
         writeVar(lists.size.toLong())
         lists.forEach { writeByte(it.ordinal) }
-        // Only pictures carry more, so text boxes are stored exactly as before.
+        // Only pictures and turned boxes carry more, so others are stored exactly as before.
+        if (box.picture == null && box.angle != 0f) writeUTF("")
         box.picture?.let {
             writeUTF(it.file)
             writeFloat(it.aspect)
             writeByte(it.turn)
             for (v in floatArrayOf(it.left, it.top, it.right, it.bottom)) writeShort(Math.round(v * 65535))
         }
+        if (box.angle != 0f) writeFloat(box.angle)
     }
     val raw = plain.toByteArray()
     val packed = deflate(raw)
@@ -194,16 +198,17 @@ fun decodeText(id: Long, order: Long, bytes: ByteArray): TextBox {
         Span(start, end, mark, if (mark == Mark.COLOR) d.readInt() else 0)
     }
     val lists = List(d.count()) { ListKind.entries[d.readByte().toInt()] }
-    val picture = if (d.available() == 0) null else {
-        val file = d.readUTF()
+    val name = if (d.available() == 0) "" else d.readUTF()
+    val picture = if (name.isEmpty()) null else {
         // A name, never a path.
-        if (file.any { it == '/' || it == '\\' } || file.startsWith(".")) throw IOException("bad picture name")
+        if (name.any { it == '/' || it == '\\' } || name.startsWith(".")) throw IOException("bad picture name")
         val aspect = d.readFloat()
         val turn = d.readByte().toInt()
         val crop = FloatArray(4) { d.readUnsignedShort() / 65535f }
-        Picture(file, aspect, turn, crop[0], crop[1], crop[2], crop[3])
+        Picture(name, aspect, turn, crop[0], crop[1], crop[2], crop[3])
     }
-    return TextBox(id, order, x, y, width, text, spans, lists, font, size, color, background, align, rtl, picture)
+    val angle = if (d.available() >= 4) d.readFloat() else 0f
+    return TextBox(id, order, x, y, width, text, spans, lists, font, size, color, background, align, rtl, picture, angle)
 }
 
 /** A length or count, which can never exceed what is left to read. */

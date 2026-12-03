@@ -8,13 +8,21 @@ is not one.
 
 | Gesture | Finger | Pencil |
 |---|---|---|
-| Double tap on a typed box | Edit its words | Draws (use the Text tool) |
-| Double tap on a shape | Move, resize, turn (anywhere on it) | The same: on its line with pen or highlighter, anywhere on it with lasso, shapes or hand |
-| Double tap on a picture | Move, resize, crop | The same with lasso, shapes or hand; draws with pen or highlighter |
+| Single tap on an object | Selects it (any tool) | Selects with Text, lasso, shapes or hand; draws with pen or highlighter |
+| Double tap on a typed box | Edits its words, cursor where tapped | The same with Text, lasso, shapes or hand; draws with pen or highlighter |
+| Double tap on a shape | Selects it | Selects it: on its line with pen or highlighter |
+| Double tap on a picture | Selects it | Selects with lasso, shapes or hand; draws with pen or highlighter |
 | Double tap on empty page | Fit page width; again to go back | Draws |
-| Single tap outside an open object | Closes it | Closes it, then does what the tool does |
-| Drag on an open object | Moves, resizes, turns | The same |
+| Single tap outside a selected object | Closes it | Closes it, then does what the tool does |
+| Drag on a selected object | Moves it; handles resize and turn | The same (the eraser still erases) |
 | Drag elsewhere | Scrolls; two fingers zoom | The tool |
+
+An unfilled shape is picked by its outline only, so that taps inside a frame go to what
+is in it; a filled shape anywhere on it. A tap on a checklist box ticks it.
+
+Selected objects: corners scale, the round handle turns (it settles at level and
+upright), and a typed box's side handles change its width. A turned box is shown level
+while it is typed in.
 
 Palm protection: while the pencil is near, finger drags are ignored; finger taps and
 double taps still work.

@@ -21,8 +21,8 @@ To be revisited once the main milestones are done, unless marked otherwise.
 - Files over 100 MB are untested.
 - Pen lift on a 3,000-stroke page is about 9 ms at the 90th percentile (budget 8.3 ms).
 
-- A lasso selection holding text or pictures cannot be turned freely (pictures turn in
-  quarter turns), and cannot be dragged to another page: cut and paste it.
+- A selection cannot be dragged to another page: copy and paste it.
+- Search highlights on a turned typed box are upright rectangles around each match.
 - Pictures are shown at up to 2048 pixels a side, so very large originals look soft
   when zoomed far in.
 - See-through parts of a picture become white in a selectable-text PDF.

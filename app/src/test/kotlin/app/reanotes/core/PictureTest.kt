@@ -27,6 +27,18 @@ class PictureTest {
         assertEquals(null, decodeText(5, 5, encodeText(box(null))).picture)
     }
 
+    @Test fun turnedBoxes() {
+        val words = box(null).copy(text = "مرحبا", angle = 0.5f)
+        assertEquals(0.5f, decodeText(5, 5, encodeText(words)).angle, 0f)
+        val both = box(Picture("a.jpg", 1f)).copy(angle = -1f)
+        assertEquals(-1f, decodeText(5, 5, encodeText(both)).angle, 0f)
+        // A quarter turn about the box's own middle leaves its middle where it was.
+        val turn = Affine.turn((Math.PI / 2).toFloat(), 110f, 45f)
+        val next = box(null).transformed(turn, 6, height = 50f)
+        assertEquals(10f, next.x, 0.01f)
+        assertEquals(20f, next.y, 0.01f)
+    }
+
     @Test fun turningAndCropping() {
         val rect = floatArrayOf(0.1f, 0.2f, 0.5f, 0.9f)
         assertArrayEquals(floatArrayOf(0.1f, 0.1f, 0.8f, 0.5f), turned(rect, 1), 0.0001f)

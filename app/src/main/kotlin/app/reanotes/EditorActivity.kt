@@ -167,6 +167,7 @@ class EditorActivity : Activity() {
 
     private fun openSearch() {
         canvas.text.finish()
+        canvas.deselect()
         val opened = Search(this, { Store.library.get(notebook)?.pages?.toList().orEmpty() }, canvas, ::closeSearch)
         search = opened
         titleArea.addView(opened.view, -1, -1)
@@ -261,6 +262,7 @@ class EditorActivity : Activity() {
 
     private fun openPages() {
         canvas.text.finish()
+        canvas.deselect()
         val here = canvas.currentPage?.id ?: 0
         @Suppress("DEPRECATION")
         startActivityForResult(
@@ -304,6 +306,7 @@ class EditorActivity : Activity() {
             menu.add(R.string.rename).setOnMenuItemClickListener { rename(); true }
             menu.add(R.string.share_pdf).setOnMenuItemClickListener {
                 canvas.text.finish()
+                canvas.deselect()
                 sharing.show(notebook, page.id)
                 true
             }
