@@ -84,6 +84,11 @@ class EditorActivity : Activity() {
             edited = true
             refreshHistoryButtons()
         }
+        canvas.onDiscard = { edit ->
+            edit.removed.forEach { history.forget(it.id) }
+            Store.save(edit)
+            refreshHistoryButtons()
+        }
         canvas.text.onState = { showTextState(it) }
         canvas.text.onStyle = { showStyle() }
         canvas.onPage = { showTitle(it) }

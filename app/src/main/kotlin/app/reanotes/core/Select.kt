@@ -53,7 +53,7 @@ data class Affine(val a: Float, val b: Float, val c: Float, val d: Float, val e:
     }
 }
 
-/** The stroke moved by [m] as a new stroke; its line width scales with it. */
+/** The stroke moved by [m] as a new stroke. Ink's width scales with it; a shape's line stays as it was. */
 fun StrokeData.transformed(m: Affine, id: Long, order: Long = this.order): StrokeData {
     val out = samples.copyOf()
     for (i in 0 until count) {
@@ -61,7 +61,7 @@ fun StrokeData.transformed(m: Affine, id: Long, order: Long = this.order): Strok
         out[at] = m.x(x(i), y(i))
         out[at + 1] = m.y(x(i), y(i))
     }
-    return StrokeData(id, tool, color, size * m.scale, out, order)
+    return StrokeData(id, tool, color, if (tool.isShape) size else size * m.scale, out, order)
 }
 
 fun StrokeData.recoloured(color: Int, id: Long) = StrokeData(id, tool, color, size, samples, order)

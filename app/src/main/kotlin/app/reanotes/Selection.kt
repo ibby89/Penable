@@ -25,6 +25,7 @@ import app.reanotes.core.StrokeData
 import app.reanotes.core.TextBox
 import app.reanotes.core.Tool
 import app.reanotes.core.drawingOrder
+import app.reanotes.core.hitBy
 import app.reanotes.core.inside
 import app.reanotes.core.lassoed
 import app.reanotes.core.recoloured
@@ -229,7 +230,7 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
         val s = selected
         when {
             kind == Drag.LOOP -> {
-                if (!cancelled && moved) pick() else if (!cancelled) tap(startX, startY)
+                if (!cancelled && moved) pick() else if (!cancelled) pickAt(startX, startY, 10f, inside = true)
                 loop.clear()
             }
             kind == Drag.PASTE -> {}
@@ -302,14 +303,40 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
         if (strokes.isNotEmpty() || texts.isNotEmpty()) selected = Selected(sheet, strokes, texts)
     }
 
-    /** A tap picks the picture under it. */
-    private fun tap(x: Float, y: Float) {
+    /**
+     * Opens the shape or picture at (x, y) in the view for moving, resizing and
+     * turning. [near] is how close to a shape's line counts, in dp; [inside] lets a
+     * point within a closed shape or a picture count too. [except] is ignored.
+     */
+    fun pickAt(x: Float, y: Float, near: Float, inside: Boolean, except: Long = 0): Boolean {
         val p = floatArrayOf(x, y).also { canvas.viewToPage.mapPoints(it) }
-        val sheet = canvas.sheets.firstOrNull { it.area.contains(p[0], p[1]) && it.items != null } ?: return
-        val hit = sheet.texts.values.lastOrNull {
-            it.box.picture != null && it.bounds.contains(p[0] - sheet.area.left, p[1] - sheet.area.top)
-        } ?: return
-        selected = Selected(sheet, emptyList(), listOf(hit))
+        val sheet = canvas.sheets.firstOrNull { it.area.contains(p[0], p[1]) } ?: return false
+        val items = sheet.items ?: return false
+        val px = p[0] - sheet.area.left
+        val py = p[1] - sheet.area.top
+        val radius = near * density / canvas.scale
+        fun line(d: StrokeData) = FloatArray(d.count * 2) { if (it % 2 == 0) d.x(it / 2) else d.y(it / 2) }
+        // The smallest first, so that a shape inside another can be reached.
+        val hit = items.values.filter {
+            val d = it.data
+            d.tool.isShape && d.id != except && (
+                d.hitBy(px, py, px, py, radius) || (inside && inside(line(d), px, py))
+                )
+        }.minByOrNull { it.bounds.width() * it.bounds.height() }
+        val picture = if (hit != null || !inside) null else sheet.texts.values.lastOrNull {
+            it.box.picture != null && it.bounds.contains(px, py)
+        }
+        if (hit == null && picture == null) return false
+        clear()
+        // A shape's fill and its outline have the same corners and go together.
+        val whole = if (hit == null) emptyList() else {
+            val corners = line(hit.data)
+            items.values.filter { it.data.tool.isShape && line(it.data).contentEquals(corners) }
+        }
+        selected = Selected(sheet, whole, listOfNotNull(picture))
+        layout()
+        canvas.redraw()
+        return true
     }
 
     /** Selects one box already on a page, such as a picture just put there. */

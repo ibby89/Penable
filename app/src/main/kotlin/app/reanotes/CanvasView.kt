@@ -37,6 +37,7 @@ import app.reanotes.core.cut
 import app.reanotes.core.drawingOrder
 import app.reanotes.core.hitBy
 import app.reanotes.core.isScribble
+import app.reanotes.core.subdivided
 import java.util.TreeMap
 import kotlin.math.hypot
 
@@ -115,6 +116,18 @@ class CanvasView(
     private var fingerOnText = false
     private var toEditor = false
     private val doubleTap by lazy { DoubleTap(context) }
+    /** Closer together than a finger's, so that dots in writing are not taken for it. */
+    private val penDoubleTap by lazy {
+        DoubleTap(context, MotionEvent.TOOL_TYPE_STYLUS, (24 * resources.displayMetrics.density).toInt())
+    }
+    /** The last mark that was no more than a tap of the pencil, and its page. */
+    private var dot: Pair<Long, StrokeData>? = null
+    /** A dot was removed as part of a double tap: undo should not know of it. */
+    var onDiscard: (Edit) -> Unit = {}
+    /** A finger tap that will put the selection away, unless it turns into something else. */
+    private var dismissing = false
+    private var dismissX = 0f
+    private var dismissY = 0f
     val text: TextTool
     private val selection: PdfSelect
     private val lasso: Lasso
@@ -170,6 +183,7 @@ class CanvasView(
                         changed(sheet, RectF(item.bounds))
                     }
                     onEdit(Edit(listOf(data), emptyList(), pageId))
+                    if (maxOf(data.right - data.left, data.bottom - data.top) - 2 * data.size < 4f) dot = pageId to data
                 }
                 page.invalidate()
                 wet.removeFinishedStrokes(strokes.keys)
@@ -182,18 +196,38 @@ class CanvasView(
         if (scribble.tool != Tool.PEN || !settings.scribbleErases) return false
         val items = sheet.items ?: return false
         val line = FloatArray(scribble.count * 2) { if (it % 2 == 0) scribble.x(it / 2) else scribble.y(it / 2) }
-        if (!isScribble(line)) return false
+        // In short steps, so that each pass over a line is counted once however fast it was.
+        val steps = subdivided(line, 2f)
+        // Judged on the short steps too: a quick stroke may arrive with very few points.
+        if (!isScribble(steps)) return false
+        var crossings = 0
         val under = items.keys.filter { data ->
-            !data.tool.isMark && (1 until scribble.count).any { i ->
-                data.hitBy(scribble.x(i - 1), scribble.y(i - 1), scribble.x(i), scribble.y(i), 1f)
+            var on = false
+            var times = 0
+            for (i in 2 until steps.size step 2) {
+                val hit = !data.tool.isMark &&
+                    data.hitBy(steps[i - 2], steps[i - 1], steps[i], steps[i + 1], 0.5f)
+                if (hit && !on) times++
+                on = hit
             }
+            crossings += times
+            times > 0
         }
-        // Over nothing, it is just ink.
-        if (under.isEmpty()) return false
+        // Over nothing, or barely touching, it is just ink.
+        // Scratching along a line barely crosses it, but covers most of it.
+        if (under.isEmpty() || (crossings < 3 && under.none { covers(scribble, it) })) return false
         val edit = Edit(emptyList(), under, sheet.page.id)
         apply(edit)
         onEdit(edit)
         return true
+    }
+
+    /** Does most of [data] lie within the box the scribble fills? */
+    private fun covers(scribble: StrokeData, data: StrokeData): Boolean {
+        val box = RectF(scribble.left - 3, scribble.top - 3, scribble.right + 3, scribble.bottom + 3)
+        val line = subdivided(FloatArray(data.count * 2) { if (it % 2 == 0) data.x(it / 2) else data.y(it / 2) }, 2f)
+        val within = (0 until line.size step 2).count { box.contains(line[it], line[it + 1]) }
+        return within * 2 >= line.size / 2
     }
 
     private fun layers() = sheets.mapNotNull { s ->
@@ -543,8 +577,12 @@ class CanvasView(
                 if (toolState.tool == Tool.TEXT) text.down(event.x, event.y)
             }
             // A finger on the lasso's selection drags it instead of the page.
-            fingerOnLasso = finger && !penNear && toolState.tool == Tool.LASSO && lasso.grabs(event.x, event.y)
+            fingerOnLasso = finger && !penNear && lasso.grabs(event.x, event.y)
+            dismissing = finger && lasso.active && !lasso.grabs(event.x, event.y)
+            dismissX = event.x
+            dismissY = event.y
         }
+        finishDismiss(event)
         if (fingerOnLasso) {
             // A second finger means the page was meant after all.
             if (action == MotionEvent.ACTION_POINTER_DOWN) {
@@ -558,6 +596,9 @@ class CanvasView(
         val index = event.actionIndex
         val type = event.getToolType(index)
         val isPen = type == MotionEvent.TOOL_TYPE_STYLUS || type == MotionEvent.TOOL_TYPE_ERASER
+        // Fed before the pencil's lift is acted on, so that the second tap leaves no mark.
+        val penTapped = penDoubleTap.feed(event)
+        if (penTapped && penPointer != -1 && penOpens(event)) return true
         when (action) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN ->
                 if (isPen && penPointer == -1) startPen(event, index)
@@ -577,10 +618,58 @@ class CanvasView(
             fingerText(event)
         }
         // A double tap works even with the pencil held close by.
-        if (tapped && penPointer == -1) text.doubleTap(event.x, event.y)
+        if (tapped && penPointer == -1) fingerDoubleTap(event.x, event.y)
         if (penPointer == -1 && !penNear && !palmLock && !fingerOnText) moveFingers(event) else fingers = 0
         if (action == MotionEvent.ACTION_CANCEL) pull = 0f
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) released()
+        return true
+    }
+
+    /** A single finger tap away from the selection closes it, even with the pencil hovering. */
+    private fun finishDismiss(event: MotionEvent) {
+        if (!dismissing) return
+        when (event.actionMasked) {
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> dismissing = false
+            MotionEvent.ACTION_MOVE ->
+                if (hypot(event.x - dismissX, event.y - dismissY) > touchSlop) dismissing = false
+            MotionEvent.ACTION_UP -> {
+                dismissing = false
+                val held = event.eventTime - event.downTime
+                if (!palmLock && held < 300) lasso.clear()
+            }
+        }
+    }
+
+    /** What a finger's double tap does: open the object there, or else change the zoom. See GESTURES.md. */
+    private fun fingerDoubleTap(x: Float, y: Float) {
+        if (text.doubleTap(x, y)) return
+        if (text.editor != null) return
+        if (lasso.pickAt(x, y, 16f, inside = true)) return
+        viewport.toggleFit(x, y)
+        updateMatrices()
+    }
+
+    /**
+     * The pencil's second tap. While writing, only a shape's own line counts, so that
+     * dots inside diagrams stay dots; with other tools anywhere on the shape does.
+     */
+    private fun penOpens(event: MotionEvent): Boolean {
+        val tool = toolState.tool
+        val writing = tool == Tool.PEN || tool == Tool.HIGHLIGHTER
+        if (strokeTool == Tool.ERASER || tool == Tool.ERASER || tool == Tool.TEXT) return false
+        val first = dot?.takeIf { writing }
+        val x = event.x
+        val y = event.y
+        if (!lasso.pickAt(x, y, if (writing) 8f else 14f, inside = !writing, except = first?.second?.id ?: 0)) return false
+        endPen(event, cancelled = true)
+        first?.let { (pageId, data) ->
+            val sheet = sheets.firstOrNull { it.page.id == pageId }
+            sheet?.items?.remove(data)?.let {
+                changed(sheet, RectF(it.bounds))
+                onDiscard(Edit(emptyList(), listOf(data), pageId))
+            }
+        }
+        dot = null
         return true
     }
 
@@ -691,7 +780,9 @@ class CanvasView(
         }
         // Writing elsewhere ends typing.
         text.finish()
-        if (strokeTool == Tool.LASSO) {
+        // An open selection is moved by the pencil whatever the tool, unless it is erasing.
+        val onSelection = strokeTool != Tool.ERASER && lasso.active && lasso.grabs(event.getX(index), event.getY(index))
+        if (strokeTool == Tool.LASSO || onSelection) {
             lassoPointer = true
             lasso.down(event.getX(index), event.getY(index))
             return

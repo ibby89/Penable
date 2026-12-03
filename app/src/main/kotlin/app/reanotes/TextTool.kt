@@ -484,7 +484,12 @@ class TextTool(private val canvas: CanvasView) {
 }
 
 /** Tells a finger double tap apart from panning and from a resting hand. */
-class DoubleTap(context: Context) {
+class DoubleTap(
+    context: Context,
+    private val wanted: Int = MotionEvent.TOOL_TYPE_FINGER,
+    /** How far apart the two taps may be, in pixels. */
+    private val apart: Int = ViewConfiguration.get(context).scaledDoubleTapSlop,
+) {
     private val config = ViewConfiguration.get(context)
     private var downTime = 0L
     private var x = 0f
@@ -496,10 +501,10 @@ class DoubleTap(context: Context) {
 
     /** True when [event] is the lift that completes a double tap. */
     fun feed(event: MotionEvent): Boolean {
-        val finger = event.getToolType(event.actionIndex) == MotionEvent.TOOL_TYPE_FINGER
+        val ours = event.getToolType(event.actionIndex) == wanted
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                clean = finger
+                clean = ours
                 downTime = event.eventTime
                 x = event.x
                 y = event.y
@@ -512,7 +517,7 @@ class DoubleTap(context: Context) {
                     return false
                 }
                 val twice = lastTime != 0L && downTime - lastTime < ViewConfiguration.getDoubleTapTimeout() &&
-                    hypot(x - lastX, y - lastY) < config.scaledDoubleTapSlop
+                    hypot(x - lastX, y - lastY) < apart
                 lastTime = if (twice) 0 else event.eventTime
                 lastX = x
                 lastY = y

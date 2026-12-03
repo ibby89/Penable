@@ -3,6 +3,8 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 package app.reanotes.core
 
+import kotlin.math.abs
+
 /** Maps page to view: `view = page * scale + offset`. */
 class Viewport(pageWidth: Float, pageHeight: Float, private val margin: Float = 0f) {
     /** Size of the content: one page, or a column of them. */
@@ -25,6 +27,20 @@ class Viewport(pageWidth: Float, pageHeight: Float, private val margin: Float = 
     private var width = 0f
     private var height = 0f
     private var fit = 1f
+    /** The zoom before the last return to fitting the width. */
+    private var before = 0f
+
+    /**
+     * Zooms to fit the width, or, if it already does, back to the zoom it had before.
+     * The page point under (focusX, focusY) stays put.
+     */
+    fun toggleFit(focusX: Float, focusY: Float) {
+        val target = if (abs(scale - fit) > fit * 0.01f) {
+            before = scale
+            fit
+        } else if (before > 0f) before else return
+        transform(focusX, focusY, target / scale, 0f, 0f)
+    }
 
     /** Fits the page width to the view. */
     fun resize(viewWidth: Float, viewHeight: Float) {

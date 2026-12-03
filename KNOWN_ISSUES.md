@@ -7,11 +7,7 @@ To be revisited once the main milestones are done, unless marked otherwise.
 - **Scanned PDFs cannot be searched.** Pages that are pictures hold no text; search
   says so. Needs OCR. Proposed (not yet decided): an optional, on-device download so
   the app stays under 5 MB; test accuracy on vocalised Arabic before committing.
-- **Double tap to reset zoom.** When zoomed in or out, double tap should bring the
-  page back to 100% of the view (fit width). Must not clash with double tap on a
-  text box, which edits it: reset only on a double tap elsewhere. A second double tap
-  returns to the previous zoom (agreed).
-- **Pencil double tap and squeeze.** Needs OPPO's Pencil SDK and a developer account.
+- **Double tap and squeeze on the pencil's body.** Needs OPPO's Pencil SDK and a developer account.
   Deferred until all milestones are complete.
 
 ## Limits noted while building
@@ -35,6 +31,9 @@ To be revisited once the main milestones are done, unless marked otherwise.
   files; not yet timed on a large library.
 - Not yet tested by hand: photo picker, camera, file picker, drag and drop, hover
   preview and the pencil swipe choices.
+
+- Highlighter lines snapped by draw and hold are ink, not shapes: double tap does not
+  open them (the lasso does).
 
 ## To confirm
 

@@ -30,6 +30,11 @@ class History(private val limit: Int = 500) {
     /** The page the next undo or redo would change. */
     fun nextPage(redo: Boolean): Long? = (if (redo) undone else done).lastOrNull()?.page
 
+    /** Takes back the record of a mark that turned out to be a tap, so undo skips it. */
+    fun forget(strokeId: Long) {
+        done.removeAll { e -> e.added.singleOrNull()?.id == strokeId && e.removed.isEmpty() }
+    }
+
     fun record(edit: Edit) {
         done.addLast(edit)
         if (done.size > limit) done.removeFirst()

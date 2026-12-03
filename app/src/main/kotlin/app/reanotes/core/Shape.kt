@@ -6,6 +6,7 @@ package app.reanotes.core
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -244,8 +245,9 @@ private fun simplify(points: FloatArray, tolerance: Float): List<Int> {
 }
 
 /**
- * Was this line (x,y pairs) a scratching out: back and forth several times over the
- * same short stretch? Writing travels onwards as it goes, so it does not qualify.
+ * Was this line (x,y pairs) a scratching out? Either back and forth several times
+ * over the same stretch, or a tight zigzag across something, moving along it as it
+ * goes. Writing travels further with each turn, so it does not qualify.
  */
 fun isScribble(points: FloatArray): Boolean {
     val n = points.size / 2
@@ -268,28 +270,61 @@ fun isScribble(points: FloatArray): Boolean {
         yy += y * y
         xy += x * y
     }
-    // Along the direction it spreads most.
+    // The direction it spreads most, and the one across that.
     val angle = 0.5f * atan2(2 * xy, xx - yy)
     val along = FloatArray(n) { (points[it * 2] - mx) * cos(angle) + (points[it * 2 + 1] - my) * sin(angle) }
-    val span = along.max() - along.min()
-    if (span < 8f) return false
-    var travelled = 0f
-    for (i in 1 until n) travelled += abs(along[i] - along[i - 1])
-    // Turning points, ignoring tremor.
-    val swing = span * 0.4f
+    val across = FloatArray(n) { -(points[it * 2] - mx) * sin(angle) + (points[it * 2 + 1] - my) * cos(angle) }
+    val long = along.max() - along.min()
+    val short = across.max() - across.min()
+    // Over and back along the same stretch.
+    if (long >= 8f && swings(along, long * 0.35f) >= 3 && travelled(along) > long * 3f) return true
+    // A zigzag across, each turn moving on by much less than it reaches.
+    if (short < 6f) return false
+    val turns = swings(across, short * 0.3f)
+    return turns >= 5 && long / turns < short * 0.4f
+}
+
+private fun travelled(values: FloatArray): Float {
+    var sum = 0f
+    for (i in 1 until values.size) sum += abs(values[i] - values[i - 1])
+    return sum
+}
+
+/** How often the values turn back by more than [swing], ignoring tremor. */
+private fun swings(values: FloatArray, swing: Float): Int {
     var turns = 0
-    var extreme = along[0]
+    var extreme = values[0]
     var heading = 0
-    for (a in along) {
+    for (v in values) {
         when {
-            heading >= 0 && a > extreme -> { extreme = a; heading = 1 }
-            heading <= 0 && a < extreme -> { extreme = a; heading = -1 }
-            abs(a - extreme) > swing -> {
+            heading == 0 -> if (abs(v - extreme) > swing) {
+                heading = if (v > extreme) 1 else -1
+                extreme = v
+            }
+            (v - extreme) * heading > 0 -> extreme = v
+            abs(v - extreme) > swing -> {
                 turns++
                 heading = -heading
-                extreme = a
+                extreme = v
             }
         }
     }
-    return turns >= 4 && travelled > span * 3.5f
+    return turns
+}
+
+/** The same line (x,y pairs) with no step longer than [step]. */
+fun subdivided(points: FloatArray, step: Float): FloatArray {
+    val out = ArrayList<Float>()
+    out.add(points[0])
+    out.add(points[1])
+    for (i in 2 until points.size step 2) {
+        val dx = points[i] - points[i - 2]
+        val dy = points[i + 1] - points[i - 1]
+        val n = ceil(hypot(dx, dy) / step).toInt().coerceAtLeast(1)
+        for (k in 1..n) {
+            out.add(points[i - 2] + dx * k / n)
+            out.add(points[i - 1] + dy * k / n)
+        }
+    }
+    return out.toFloatArray()
 }
