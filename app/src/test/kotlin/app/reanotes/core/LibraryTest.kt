@@ -143,4 +143,50 @@ class LibraryTest {
         assertArrayEquals(byteArrayOf(1, 2, 3), l.pageFile(book.pages[0].id).readBytes())
         assertTrue(old.exists())
     }
+
+    @Test fun bookmarksAndPdfPagesSurviveReopening() {
+        val l = open()
+        val doc = l.newDocument()
+        l.pdfFile(doc).writeText("%PDF")
+        val book = l.createPdfNotebook(ROOT, "paper", doc, listOf(100f to 200f, 300f to 150f), "secret")
+        l.bookmark(book.id, book.pages[1].id, "فصل ٤")
+        l.bookmark(book.id, book.pages[0].id, "")
+        val again = open()
+        val pages = again.get(book.id)!!.pages
+        assertEquals(listOf("", "فصل ٤"), pages.map { it.bookmark })
+        assertEquals(300f, pages[1].width)
+        assertEquals("secret", again.password(doc))
+        again.bookmark(book.id, pages[0].id, null)
+        assertNull(open().get(book.id)!!.pages[0].bookmark)
+    }
+
+    @Test fun pdfIsKeptWhileAnyPageShowsIt() {
+        val l = open()
+        val doc = l.newDocument()
+        l.pdfFile(doc).writeText("%PDF")
+        val book = l.createPdfNotebook(ROOT, "p", doc, listOf(10f to 10f), "pw")
+        val copy = l.duplicate(book.id, "copy")!!
+        l.destroy(book.id)
+        assertTrue(l.pdfFile(doc).exists())
+        l.destroy(copy.id)
+        assertFalse(l.pdfFile(doc).exists())
+        assertNull(open().password(doc))
+    }
+
+    @Test fun readsTheFirstIndexFormatAndKeepsACopy() {
+        val body = java.io.ByteArrayOutputStream()
+        java.io.DataOutputStream(body).apply {
+            writeLong(3); writeInt(1)
+            writeLong(1); writeLong(ROOT); writeUTF("old"); writeBoolean(false); writeLong(5); writeInt(2)
+            writeLong(0); writeLong(0); writeInt(1)
+            writeLong(2); writeByte(1); writeByte(0)
+        }
+        val crc = java.util.zip.CRC32().apply { update(body.toByteArray()) }.value.toInt()
+        File(folder.root, "library.rnl").writeBytes(
+            java.nio.ByteBuffer.allocate(8).putInt(0x524E4C31).putInt(crc).array() + body.toByteArray(),
+        )
+        val l = open()
+        assertEquals(listOf(Page(2, Paper.RULED, PageSize.A4)), l.get(1)!!.pages)
+        assertTrue(File(folder.root, "library.rnl.v1").exists())
+    }
 }

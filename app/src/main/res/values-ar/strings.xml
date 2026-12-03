@@ -141,4 +141,16 @@
     <string name="dir_ltr_short">من اليسار</string>
     <string name="dir_rtl">من اليمين إلى اليسار</string>
     <string name="dir_ltr">من اليسار إلى اليمين</string>
+    <string name="paper_uk_ruled">مدرسي مسطر</string>
+    <string name="paper_uk_squared">مدرسي مربعات</string>
+    <string name="paper_jp_a">دراسي ٧ مم</string>
+    <string name="paper_jp_b">دراسي ٦ مم</string>
+    <string name="size_exercise">كراسة مدرسية</string>
+    <string name="bookmark">إشارة مرجعية</string>
+    <string name="bookmarks">الإشارات المرجعية</string>
+    <string name="bookmark_name">الاسم (اختياري)</string>
+    <string name="bookmarked">أُضيفت إشارة مرجعية</string>
+    <string name="no_bookmarks">لا توجد إشارات مرجعية بعد. استخدم زر الإشارة أثناء قراءة الصفحة.</string>
+    <string name="save">حفظ</string>
+    <string name="remove">إزالة</string>
 </resources>

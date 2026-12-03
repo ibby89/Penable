@@ -30,8 +30,8 @@ object Thumbs {
         if (cache.get(key) != null) return
         Store.read(page.id, painter) { content ->
             if (content == null || view.tag != key) return@read
-            val scale = width / page.size.width
-            val bitmap = Bitmap.createBitmap(width, (page.size.height * scale).toInt(), Bitmap.Config.RGB_565)
+            val scale = width / page.width
+            val bitmap = Bitmap.createBitmap(width, (page.height * scale).toInt(), Bitmap.Config.RGB_565)
             val canvas = Canvas(bitmap)
             canvas.scale(scale, scale)
             PaperDrawing().draw(canvas, page)

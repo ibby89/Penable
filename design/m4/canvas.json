@@ -1,0 +1,117 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-03T18:30:00Z"
+ },
+ "title": "ReaNotes M4: PDF",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 755,
+   "h": 1133,
+   "title": "1. Import"
+  },
+  "Markup.dc.html": {
+   "x": 835,
+   "y": 0,
+   "w": 755,
+   "h": 1133,
+   "title": "2. Write on a PDF"
+  },
+  "SelectText.dc.html": {
+   "x": 1670,
+   "y": 0,
+   "w": 755,
+   "h": 1133,
+   "title": "3. Select the PDF's text"
+  },
+  "Search.dc.html": {
+   "x": 0,
+   "y": 1533,
+   "w": 755,
+   "h": 1133,
+   "title": "4. Search"
+  },
+  "Pages.dc.html": {
+   "x": 835,
+   "y": 1533,
+   "w": 755,
+   "h": 1133,
+   "title": "5. Pages and contents"
+  },
+  "Export.dc.html": {
+   "x": 1670,
+   "y": 1533,
+   "w": 755,
+   "h": 1133,
+   "title": "6. Share"
+  },
+  "Arabic.dc.html": {
+   "x": 0,
+   "y": 3066,
+   "w": 755,
+   "h": 1133,
+   "title": "7. Arabic"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Markup.dc.html",
+  "SelectText.dc.html",
+  "Search.dc.html",
+  "Pages.dc.html",
+  "Export.dc.html",
+  "Arabic.dc.html"
+ ],
+ "notes": {
+  "a": {
+   "x": 0,
+   "y": 1193,
+   "w": 360,
+   "text": "The PDF is copied into ReaNotes and never altered, so your markup stays editable. Original quality is kept at any zoom."
+  },
+  "b": {
+   "x": 835,
+   "y": 1193,
+   "w": 360,
+   "text": "All your current tools work on PDF pages, including text boxes and double-tap."
+  },
+  "c": {
+   "x": 1670,
+   "y": 1193,
+   "w": 360,
+   "text": "With the Move page tool, long press selects the PDF's own text. This needs Android 15 or later; older devices can still write and highlight by hand.\n\nQ1: is that acceptable?"
+  },
+  "d": {
+   "x": 0,
+   "y": 2726,
+   "w": 360,
+   "text": "Search covers the PDF's text and your typed boxes. Handwriting search is not part of this milestone. Scanned PDFs have no text to find."
+  },
+  "e": {
+   "x": 835,
+   "y": 2726,
+   "w": 360,
+   "text": "Contents comes from the PDF's own bookmarks, where Android can read them; otherwise the tab is hidden.\n\nBlank pages can be inserted anywhere, and PDF pages reordered or removed."
+  },
+  "f": {
+   "x": 1670,
+   "y": 2726,
+   "w": 360,
+   "text": "Ordinary notebooks can be shared as PDF the same way.\n\nQ2: in the selectable version, should other PDF apps be able to hide or delete your marks (standard annotations, my proposal), or should they be fixed into the page?"
+  },
+  "g": {
+   "x": 835,
+   "y": 3066,
+   "w": 360,
+   "text": "Q3: password-protected PDFs: ask for the password on import (my proposal), or leave for later?\n\nQ4: shall I add the UK exercise book and Kokuyo Campus layouts in this milestone, or keep them later?"
+  }
+ },
+ "designSystems": []
+}

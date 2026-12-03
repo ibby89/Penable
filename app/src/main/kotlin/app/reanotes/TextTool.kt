@@ -171,7 +171,7 @@ class TextTool(private val canvas: CanvasView) {
         val sheet = dragSheet ?: return
         if (drag != Drag.NEW && item != null) {
             val box = item.box
-            val page = sheet.page.size
+            val page = sheet.page
             val next = when (drag) {
                 Drag.MOVE -> box.copy(
                     x = (box.x + dx).coerceIn(-box.width / 2, page.width - box.width / 2),
@@ -362,7 +362,7 @@ class TextTool(private val canvas: CanvasView) {
     // Editing.
 
     private fun create(sheet: Sheet, x: Float, y: Float, width: Float?) {
-        val page = sheet.page.size
+        val page = sheet.page
         val w = width ?: minOf(NEW_WIDTH, maxOf(MIN_WIDTH * 2, page.width - x - 12))
         val size = prefs.getFloat("size", 14f)
         // The tap lands in the middle of the first line.

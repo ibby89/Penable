@@ -11,6 +11,7 @@ import android.view.View
 import android.view.Window
 import android.view.WindowManager
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -31,6 +32,7 @@ class NewItemDialog(
     private var size = PageSize.entries.getOrElse(prefs.getInt("size", 0)) { PageSize.A4 }
     private lateinit var name: EditText
     private lateinit var body: LinearLayout
+    private var paperScroll = 0
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -99,23 +101,35 @@ class NewItemDialog(
                 }
             })
             body.addView(label(R.string.paper))
-            body.addView(LinearLayout(context).apply {
+            val papers = LinearLayout(context).apply {
                 for ((kind, title) in PAPERS) {
                     addView(LinearLayout(context).apply {
                         orientation = LinearLayout.VERTICAL
                         gravity = Gravity.CENTER_HORIZONTAL
                         addView(PaperSample(Page(0, kind, PageSize.A5), kind == paper), activity.dp(72), activity.dp(100))
-                        addView(activity.text(activity.getString(title), 13f))
+                        addView(activity.text(activity.getString(title), 13f).apply { gravity = Gravity.CENTER }, activity.dp(72), -2)
                         isClickable = true
                         isFocusable = true
                         isSelected = kind == paper
                         contentDescription = activity.getString(title)
-                        setOnClickListener { paper = kind; fill() }
+                        setOnClickListener {
+                            paper = kind
+                            if (kind == Paper.UK_RULED || kind == Paper.UK_SQUARED) size = PageSize.EXERCISE
+                            if (kind == Paper.JP_A || kind == Paper.JP_B) size = PageSize.B5
+                            fill()
+                        }
                     }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = activity.dp(16) })
                 }
+            }
+            body.addView(HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(papers)
+                post { scrollTo(paperScroll, 0) }
+                setOnScrollChangeListener { _, x, _, _, _ -> paperScroll = x }
             })
             body.addView(label(R.string.size))
-            body.addView(row(listOf("A4", "A5", "Letter").mapIndexed { i, title ->
+            val names = listOf("A4", "A5", "Letter", "B5", activity.getString(R.string.size_exercise))
+            body.addView(row(names.mapIndexed { i, title ->
                 chip(title, size.ordinal == i) { size = PageSize.entries[i] }
             }))
         }

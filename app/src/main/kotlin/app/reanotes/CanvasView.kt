@@ -158,16 +158,16 @@ class CanvasView(
     fun setPages(pages: List<Page>, show: Long? = null) {
         text.finish()
         val loaded = sheets.associateBy { it.page.id }
-        val width = pages.maxOf { it.size.width }
+        val width = pages.maxOf { it.width }
         var y = 0f
         sheets = pages.map { p ->
-            val left = (width - p.size.width) / 2
-            Sheet(p, RectF(left, y, left + p.size.width, y + p.size.height)).also { sheet ->
+            val left = (width - p.width) / 2
+            Sheet(p, RectF(left, y, left + p.width, y + p.height)).also { sheet ->
                 loaded[p.id]?.let {
                     sheet.items = it.items
                     sheet.texts = it.texts
                 }
-                y += p.size.height + GAP
+                y += p.height + GAP
             }
         }
         viewport.setContent(width, y - GAP)

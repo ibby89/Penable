@@ -41,6 +41,7 @@ class EditorActivity : Activity() {
     private var edited = false
     private lateinit var title: TextView
     private lateinit var count: TextView
+    private lateinit var bookmark: ImageButton
 
     private lateinit var undo: ImageButton
     private lateinit var redo: ImageButton
@@ -117,6 +118,7 @@ class EditorActivity : Activity() {
         val book = Store.library.get(notebook) ?: return
         title.text = book.name
         count.text = getString(R.string.page_of, index + 1, book.pages.size)
+        showBookmark(book.pages.getOrNull(index)?.bookmark != null)
     }
 
     /** Takes up any change to the notebook's pages. */
@@ -132,7 +134,29 @@ class EditorActivity : Activity() {
         val index = minOf(after + 1, pages.size)
         val like = pages[index - 1]
         var added = 0L
-        Store.change({ added = addPage(notebook, index, like.paper, like.size).id }) { refreshPages(added) }
+        Store.change({ added = addPage(notebook, index, like.paper, like.blankSize).id }) { refreshPages(added) }
+    }
+
+    private fun showBookmark(marked: Boolean) {
+        bookmark.setImageResource(if (marked) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark)
+        bookmark.imageTintList = ColorStateList.valueOf(if (marked) ACCENT else INK)
+        bookmark.isSelected = marked
+    }
+
+    /** One tap bookmarks the page; tapping a bookmarked page names or removes it. */
+    private fun toggleBookmark() {
+        val id = canvas.currentPage?.id ?: return
+        val now = Store.library.get(notebook)?.pages?.firstOrNull { it.id == id } ?: return
+        fun set(name: String?) = Store.change({ bookmark(notebook, id, name) }) {
+            canvas.currentPage?.let { showTitle(canvas.indexOf(it.id)) }
+        }
+        if (now.bookmark == null) {
+            set("")
+            hud.setText(R.string.bookmarked)
+            hud.visibility = View.VISIBLE
+            hud.removeCallbacks(hideHud)
+            hud.postDelayed(hideHud, 1200)
+        } else editBookmark(this, now.bookmark, ::set)
     }
 
     private fun openPages() {
@@ -202,7 +226,7 @@ class EditorActivity : Activity() {
     private fun buildScreen(): View {
         title = text("", 17f).apply {
             maxLines = 1
-            maxWidth = dp(280)
+            maxWidth = dp(240)
             ellipsize = TextUtils.TruncateAt.END
         }
         count = text("", 14f, MUTED).apply {
@@ -224,6 +248,8 @@ class EditorActivity : Activity() {
         }
         undo = button(R.drawable.ic_undo, R.string.undo) { step(false) }
         redo = button(R.drawable.ic_redo, R.string.redo) { step(true) }
+        bookmark = button(R.drawable.ic_bookmark, R.string.bookmark) { toggleBookmark() }
+        bar.addView(bookmark, dp(48), dp(48))
         bar.addView(undo, dp(48), dp(48))
         bar.addView(redo, dp(48), dp(48))
         bar.addView(button(R.drawable.ic_pages, R.string.all_pages) { openPages() }, dp(48), dp(48))

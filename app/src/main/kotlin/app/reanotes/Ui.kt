@@ -19,6 +19,8 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.view.View
 import android.view.WindowInsets
+import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.TextView
@@ -50,6 +52,10 @@ val PAPERS = listOf(
     Paper.RULED to R.string.paper_ruled,
     Paper.GRID to R.string.paper_grid,
     Paper.DOTS to R.string.paper_dots,
+    Paper.UK_RULED to R.string.paper_uk_ruled,
+    Paper.UK_SQUARED to R.string.paper_uk_squared,
+    Paper.JP_A to R.string.paper_jp_a,
+    Paper.JP_B to R.string.paper_jp_b,
 )
 
 fun Context.dp(value: Int) = (value * resources.displayMetrics.density).toInt()
@@ -157,6 +163,28 @@ fun View.fitSystemBars(activity: Activity) {
     }
     activity.window.decorView.systemUiVisibility =
         View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+}
+
+/** Names, renames or removes a page's bookmark. [changed] gets null to remove it. */
+fun editBookmark(context: Context, current: String?, changed: (String?) -> Unit) {
+    val name = EditText(context).apply {
+        setSingleLine()
+        setHint(R.string.bookmark_name)
+        setText(current.orEmpty())
+        textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+        setSelection(length())
+    }
+    val frame = FrameLayout(context).apply {
+        setPadding(context.dp(20), context.dp(8), context.dp(20), 0)
+        addView(name)
+    }
+    AlertDialog.Builder(context)
+        .setTitle(R.string.bookmark)
+        .setView(frame)
+        .setPositiveButton(R.string.save) { _, _ -> changed(name.text.toString().trim()) }
+        .setNegativeButton(R.string.cancel, null)
+        .apply { if (current != null) setNeutralButton(R.string.remove) { _, _ -> changed(null) } }
+        .show()
 }
 
 fun choosePaper(context: Context, current: Paper, chosen: (Paper) -> Unit) {

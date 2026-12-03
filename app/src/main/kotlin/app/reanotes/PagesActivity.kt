@@ -13,6 +13,10 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
+import android.widget.FrameLayout
+import android.widget.ListView
+import android.widget.TextView
+import android.content.res.ColorStateList
 import android.widget.GridView
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -32,6 +36,11 @@ class PagesActivity : Activity() {
     private val back = Back(this) { select(0) }
 
     private val pages: List<Page> get() = Store.library.get(notebook)?.pages?.toList().orEmpty()
+    private enum class Tab { PAGES, BOOKMARKS }
+    private var tab = Tab.PAGES
+    private lateinit var tabs: LinearLayout
+    private lateinit var list: ListView
+    private lateinit var empty: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,16 +80,31 @@ class PagesActivity : Activity() {
             )
             visibility = View.GONE
         }
+        tabs = LinearLayout(this).apply { setPadding(dp(20), dp(4), dp(20), dp(4)) }
+        list = ListView(this).apply {
+            adapter = BookmarkAdapter()
+            visibility = View.GONE
+        }
+        empty = text(getString(R.string.no_bookmarks), 15f, MUTED).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(32), dp(48), dp(32), 0)
+            visibility = View.GONE
+        }
+        showTabs()
         setContentView(
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setBackgroundColor(0xFFFFFFFF.toInt())
                 addView(bar, -1, dp(56))
+                addView(tabs, -1, dp(52))
                 addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(empty, LinearLayout.LayoutParams(-1, 0, 1f))
                 addView(actions, -1, dp(64))
                 fitSystemBars(this@PagesActivity)
             },
         )
+        refresh()
         grid.setSelection(pages.indexOfFirst { it.id == current }.coerceAtLeast(0))
     }
 
@@ -104,7 +128,80 @@ class PagesActivity : Activity() {
         refresh()
     }
 
-    private fun refresh() = (grid.adapter as BaseAdapter).notifyDataSetChanged()
+    private fun refresh() {
+        (grid.adapter as BaseAdapter).notifyDataSetChanged()
+        (list.adapter as BaseAdapter).notifyDataSetChanged()
+        val none = tab == Tab.BOOKMARKS && marked().isEmpty()
+        grid.visibility = if (tab == Tab.PAGES) View.VISIBLE else View.GONE
+        list.visibility = if (tab == Tab.BOOKMARKS && !none) View.VISIBLE else View.GONE
+        empty.visibility = if (none) View.VISIBLE else View.GONE
+    }
+
+    private fun showTabs() {
+        tabs.removeAllViews()
+        for ((value, label) in listOf(Tab.PAGES to R.string.all_pages, Tab.BOOKMARKS to R.string.bookmarks)) {
+            tabs.addView(
+                text(getString(label), 15f, if (tab == value) ACCENT else INK).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(dp(16), 0, dp(16), 0)
+                    if (tab == value) background = rounded(TINT, 12)
+                    isSelected = tab == value
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        tab = value
+                        showTabs()
+                        select(0)
+                    }
+                },
+                -2, -1,
+            )
+        }
+    }
+
+    /** Bookmarked pages with their places in the notebook. */
+    private fun marked() = pages.withIndex().filter { it.value.bookmark != null }
+
+    private inner class BookmarkAdapter : BaseAdapter() {
+        override fun getCount() = marked().size
+        override fun getItem(position: Int) = position
+        override fun getItemId(position: Int) = position.toLong()
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val (index, page) = marked()[position]
+            val number = getString(R.string.page_number, index + 1)
+            val name = page.bookmark.orEmpty()
+            return LinearLayout(parent.context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(24), dp(8), dp(12), dp(8))
+                val image = ImageView(context).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    background = rounded(0xFFFFFFFF.toInt(), 4, LINE)
+                }
+                Thumbs.into(image, page, dp(48))
+                addView(image, dp(48), dp(64))
+                addView(
+                    LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(16), 0, dp(8), 0)
+                        addView(text(name.ifEmpty { number }, 16f).apply { maxLines = 2 })
+                        if (name.isNotEmpty()) addView(text(number, 13f, MUTED))
+                    },
+                    LinearLayout.LayoutParams(0, -2, 1f),
+                )
+                // Not focusable, so that the row itself can still be tapped.
+                addView(
+                    button(R.drawable.ic_more, R.string.rename) {
+                        editBookmark(this@PagesActivity, page.bookmark) { new ->
+                            Store.change({ bookmark(notebook, page.id, new) }) { refresh() }
+                        }
+                    }.apply { isFocusable = false },
+                    dp(48), dp(48),
+                )
+                setOnClickListener { open(page.id) }
+            }
+        }
+    }
 
     @Deprecated("Deprecated in Java")
     @Suppress("OVERRIDE_DEPRECATION")
@@ -123,12 +220,12 @@ class PagesActivity : Activity() {
         val i = pages.indexOfFirst { it.id == selected }
         if (i < 0) return
         val like = pages[i]
-        Store.change({ addPage(notebook, i + offset, like.paper, like.size) }) { select(0) }
+        Store.change({ addPage(notebook, i + offset, like.paper, like.blankSize) }) { select(0) }
     }
 
     private fun append() {
         val like = pages.lastOrNull() ?: return
-        Store.change({ addPage(notebook, Int.MAX_VALUE, like.paper, like.size) }) { refresh() }
+        Store.change({ addPage(notebook, Int.MAX_VALUE, like.paper, like.blankSize) }) { refresh() }
     }
 
     private fun duplicate() {
@@ -192,7 +289,22 @@ class PagesActivity : Activity() {
                 ).apply { if (page.id == selected) setStroke(dp(3), ACCENT) }
             }
             Thumbs.into(image, page, width)
-            cell.addView(image, width, height)
+            cell.addView(
+                FrameLayout(parent.context).apply {
+                    addView(image, -1, -1)
+                    if (page.bookmark != null) {
+                        addView(
+                            ImageView(context).apply {
+                                setImageResource(R.drawable.ic_bookmark_filled)
+                                imageTintList = ColorStateList.valueOf(ACCENT)
+                            },
+                            FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP or Gravity.END)
+                                .apply { marginEnd = dp(8) },
+                        )
+                    }
+                },
+                width, height,
+            )
             cell.addView(text((position + 1).toString(), 13f))
             cell.contentDescription = getString(R.string.page_number, position + 1)
             cell.isSelected = page.id == selected

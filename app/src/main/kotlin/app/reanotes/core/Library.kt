@@ -14,16 +14,43 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.text.Collator
 import java.util.zip.CRC32
+import kotlin.math.abs
 
 /** Stored by position: only ever add at the end. */
-enum class Paper { PLAIN, RULED, GRID, DOTS }
+enum class Paper {
+    PLAIN, RULED, GRID, DOTS,
+    /** School exercise book: 8 mm feint lines, or 7 mm squares, with a red margin. */
+    UK_RULED, UK_SQUARED,
+    /** Japanese study notebook: ruled lines carrying guide dots, 7 mm or 6 mm apart. */
+    JP_A, JP_B,
+}
 
 /** Portrait page in PDF points. Stored by position: only ever add at the end. */
 enum class PageSize(val width: Float, val height: Float) {
-    A4(595f, 842f), A5(420f, 595f), LETTER(612f, 792f)
+    A4(595f, 842f), A5(420f, 595f), LETTER(612f, 792f),
+    /** The Japanese B5 (182 x 257 mm) and the UK exercise book (178 x 229 mm). */
+    B5(516f, 729f), EXERCISE(504f, 648f),
 }
 
-data class Page(val id: Long, val paper: Paper, val size: PageSize)
+/** A page of an imported PDF, shown instead of paper. [doc] names the stored file. */
+data class PdfRef(val doc: Long, val index: Int, val width: Float, val height: Float)
+
+data class Page(
+    val id: Long,
+    val paper: Paper,
+    val size: PageSize,
+    /** Null when not bookmarked; empty when bookmarked without a name. */
+    val bookmark: String? = null,
+    val pdf: PdfRef? = null,
+) {
+    val width get() = pdf?.width ?: size.width
+    val height get() = pdf?.height ?: size.height
+
+    /** The size for a blank page added beside this one. */
+    val blankSize: PageSize
+        get() = if (pdf == null) size
+        else PageSize.entries.minBy { abs(it.width - pdf.width) + abs(it.height - pdf.height) }
+}
 
 /** A folder or a notebook. */
 class Entry(
@@ -57,6 +84,9 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
     private val index = File(dir, "library.rnl")
     private val previous = File(dir, "library.rnl.bak")
     private val pageDir = File(dir, "pages")
+    private val pdfDir = File(dir, "pdf")
+    /** Passwords of protected PDFs, kept in the app's private storage so they open again. */
+    private val passwords = HashMap<Long, String>()
 
     /** True when there was no library yet. */
     var isNew = false
@@ -64,6 +94,7 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
 
     init {
         pageDir.mkdirs()
+        pdfDir.mkdirs()
         if (!read(index) && !read(previous)) {
             isNew = !index.exists() && !previous.exists()
             // Never overwrite something we do not understand.
@@ -72,6 +103,30 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
     }
 
     fun pageFile(pageId: Long) = File(pageDir, "$pageId.rnj")
+
+    fun pdfFile(doc: Long) = File(pdfDir, "$doc.pdf")
+
+    @Synchronized fun password(doc: Long): String? = passwords[doc]
+
+    /** A number for a new PDF's file, to copy it to before [createPdfNotebook]. */
+    @Synchronized fun newDocument(): Long = nextId++
+
+    /** A notebook with one page for each page of the PDF already stored as [doc]. */
+    @Synchronized fun createPdfNotebook(
+        parent: Long, name: String, doc: Long, sizes: List<Pair<Float, Float>>, password: String? = null,
+    ): Entry {
+        if (!password.isNullOrEmpty()) passwords[doc] = password
+        val pages = sizes.mapIndexed { i, (w, h) ->
+            Page(nextId++, Paper.PLAIN, PageSize.A4, pdf = PdfRef(doc, i, w, h))
+        }
+        return add(Entry(nextId++, parent, name, false, clock(), 0, pages.toMutableList()))
+    }
+
+    /** [name] null removes the bookmark. */
+    @Synchronized fun bookmark(notebook: Long, pageId: Long, name: String?) = change(notebook) {
+        val i = it.pages.indexOfFirst { p -> p.id == pageId }
+        if (i >= 0) it.pages[i] = it.pages[i].copy(bookmark = name)
+    }
 
     @Synchronized fun get(id: Long): Entry? = entries[id]
 
@@ -149,7 +204,14 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
         collect(entries[id] ?: return)
         gone.forEach { entries.remove(it.id) }
         save()
-        gone.flatMap { it.pages }.forEach { deletePageFiles(it.id) }
+        val pages = gone.flatMap { it.pages }
+        pages.forEach { deletePageFiles(it.id) }
+        // A PDF goes once no page anywhere shows it.
+        val used = entries.values.flatMap { it.pages }.mapNotNullTo(HashSet()) { it.pdf?.doc }
+        pages.mapNotNull { it.pdf?.doc }.distinct().filter { it !in used }.forEach {
+            pdfFile(it).delete()
+            if (passwords.remove(it) != null) save()
+        }
     }
 
     @Synchronized fun purgeExpired() {
@@ -175,7 +237,7 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
     }
 
     private fun copyPage(page: Page): Page {
-        val copy = page.copy(id = nextId++)
+        val copy = page.copy(id = nextId++, bookmark = null)
         val from = pageFile(page.id)
         if (from.exists()) from.copyTo(pageFile(copy.id), overwrite = true)
         return copy
@@ -268,7 +330,21 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
                     writeLong(p.id)
                     writeByte(p.paper.ordinal)
                     writeByte(p.size.ordinal)
+                    writeBoolean(p.bookmark != null)
+                    p.bookmark?.let { writeUTF(it) }
+                    writeBoolean(p.pdf != null)
+                    p.pdf?.let {
+                        writeLong(it.doc)
+                        writeInt(it.index)
+                        writeFloat(it.width)
+                        writeFloat(it.height)
+                    }
                 }
+            }
+            writeInt(passwords.size)
+            passwords.forEach { (doc, password) ->
+                writeLong(doc)
+                writeUTF(password)
             }
         }
         val bytes = body.toByteArray()
@@ -287,7 +363,9 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
         return try {
             val bytes = file.readBytes()
             val header = ByteBuffer.wrap(bytes)
-            if (header.int != MAGIC) return false
+            val magic = header.int
+            if (magic != MAGIC && magic != MAGIC_V1) return false
+            val v2 = magic == MAGIC
             val expected = header.int
             val body = bytes.copyOfRange(8, bytes.size)
             if (crc(body) != expected) return false
@@ -297,13 +375,23 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
                 val entry = Entry(d.readLong(), d.readLong(), d.readUTF(), d.readBoolean(), d.readLong(),
                     d.readInt(), deleted = d.readLong(), lastPage = d.readLong())
                 repeat(d.readInt()) {
-                    entry.pages += Page(d.readLong(), Paper.entries[d.readByte().toInt()],
-                        PageSize.entries[d.readByte().toInt()])
+                    val pageId = d.readLong()
+                    val paper = Paper.entries[d.readByte().toInt()]
+                    val size = PageSize.entries[d.readByte().toInt()]
+                    val bookmark = if (v2 && d.readBoolean()) d.readUTF() else null
+                    val pdf = if (v2 && d.readBoolean()) {
+                        PdfRef(d.readLong(), d.readInt(), d.readFloat(), d.readFloat())
+                    } else null
+                    entry.pages += Page(pageId, paper, size, bookmark, pdf)
                 }
                 entry
             }
+            val secrets = if (v2) List(d.readInt()) { d.readLong() to d.readUTF() } else emptyList()
             loaded.forEach { entries[it.id] = it }
+            passwords.putAll(secrets)
             nextId = next
+            // The first save would replace the old format; keep a copy of it.
+            if (!v2) file.copyTo(File(dir, "library.rnl.v1"), overwrite = true)
             true
         } catch (e: IOException) {
             false
@@ -315,6 +403,7 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
     private fun crc(bytes: ByteArray) = CRC32().apply { update(bytes) }.value.toInt()
 
     private companion object {
-        const val MAGIC = 0x524E4C31 // "RNL1"
+        const val MAGIC = 0x524E4C32 // "RNL2"
+        const val MAGIC_V1 = 0x524E4C31 // "RNL1"
     }
 }

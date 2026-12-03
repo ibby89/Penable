@@ -129,4 +129,16 @@
     <string name="dir_ltr_short">LTR</string>
     <string name="dir_rtl">Right to left</string>
     <string name="dir_ltr">Left to right</string>
+    <string name="paper_uk_ruled">School ruled</string>
+    <string name="paper_uk_squared">School squared</string>
+    <string name="paper_jp_a">Study 7 mm</string>
+    <string name="paper_jp_b">Study 6 mm</string>
+    <string name="size_exercise">Exercise book</string>
+    <string name="bookmark">Bookmark</string>
+    <string name="bookmarks">Bookmarks</string>
+    <string name="bookmark_name">Name (optional)</string>
+    <string name="bookmarked">Page bookmarked</string>
+    <string name="no_bookmarks">No bookmarks yet. Use the bookmark button while reading a page.</string>
+    <string name="save">Save</string>
+    <string name="remove">Remove</string>
 </resources>
