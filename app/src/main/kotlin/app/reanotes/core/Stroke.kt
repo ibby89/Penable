@@ -51,3 +51,10 @@ val drawingOrder: Comparator<StrokeData> = compareBy({ it.order }, { it.id })
 
 /** The preset that should look selected for [step]: the nearest one. */
 fun nearestPreset(step: Int, presets: List<Int>): Int = presets.minBy { kotlin.math.abs(it - step) }
+
+/** Reshapes a pencil pressure of 0..1 for the chosen response (0 soft, 1 unchanged, 2 firm). */
+fun shapePressure(pressure: Float, response: Int): Float {
+    if (response == 1) return pressure
+    val exponent = if (response == 0) 0.6f else 1.6f
+    return Math.pow(pressure.coerceIn(0f, 1f).toDouble(), exponent.toDouble()).toFloat()
+}

@@ -61,6 +61,7 @@ class CanvasView(
     private var penPointer = -1
     private var stroke: InProgressStrokeId? = null
     private var strokeTool = Tool.PEN
+    private var response = 1
     private val erased = mutableListOf<StrokeData>()
     private val pieces = LinkedHashSet<StrokeData>()
     private var eraserShown = false
@@ -174,6 +175,14 @@ class CanvasView(
         return true
     }
 
+    /** Passes the event on with the chosen pressure response applied. */
+    private inline fun shaped(event: MotionEvent, use: (MotionEvent) -> Unit) {
+        if (response == 1) return use(event)
+        val copy = event.withPressureResponse(response)
+        use(copy)
+        copy.recycle()
+    }
+
     private fun startPen(event: MotionEvent, index: Int) {
         requestUnbufferedDispatch(event)
         penPointer = event.getPointerId(index)
@@ -193,7 +202,10 @@ class CanvasView(
                 panX = event.getX(index)
                 panY = event.getY(index)
             }
-            else -> stroke = wet.startStroke(event, penPointer, toolState.brush(), viewToPage, Matrix())
+            else -> {
+                response = if (strokeTool == Tool.PEN) toolState.pressureResponse else 1
+                shaped(event) { stroke = wet.startStroke(it, penPointer, toolState.brush(), viewToPage, Matrix()) }
+            }
         }
     }
 
@@ -203,7 +215,10 @@ class CanvasView(
         val id = stroke
         if (id != null) {
             val predicted = predictor.predict()
-            wet.addToStroke(event, penPointer, id, predicted)
+            shaped(event) { real ->
+                if (predicted == null) wet.addToStroke(real, penPointer, id, null)
+                else shaped(predicted) { wet.addToStroke(real, penPointer, id, it) }
+            }
             predicted?.recycle()
         } else if (strokeTool == Tool.HAND) {
             viewport.transform(0f, 0f, 1f, event.getX(index) - panX, event.getY(index) - panY)
@@ -223,7 +238,7 @@ class CanvasView(
         if (penPointer == -1) return
         val id = stroke
         if (id != null) {
-            if (cancelled) wet.cancelStroke(id, event) else wet.finishStroke(event, penPointer, id)
+            if (cancelled) wet.cancelStroke(id, event) else shaped(event) { wet.finishStroke(it, penPointer, id) }
         } else if (erased.isNotEmpty()) {
             // The whole sweep is saved and undone as one edit.
             onEdit(Edit(pieces.toList(), erased.toList()))

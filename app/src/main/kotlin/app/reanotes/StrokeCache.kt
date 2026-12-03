@@ -10,6 +10,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
+import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
@@ -40,21 +41,33 @@ class Item(val data: StrokeData, ink: Stroke) {
 }
 
 /**
- * Finished ink painted once into a bitmap a little larger than the view.
- * A change repaints only its own area; panning and zooming move the bitmap
- * while a sharp one is painted in the background. All methods are called on
- * the UI thread.
+ * Finished ink painted once into tiles covering a little more than the view.
+ * A change repaints, and so re-uploads, only the tiles it touches; panning and
+ * zooming move the tiles while sharp ones are painted in the background. All
+ * methods are called on the UI thread.
  */
 class StrokeCache(private val snapshot: () -> List<Item>, private val onReady: () -> Unit) {
-    private class Frame(val bitmap: Bitmap) {
+    private class Tile(val left: Int, val top: Int, val bitmap: Bitmap) {
         val canvas = Canvas(bitmap)
-        val pageToBitmap = Matrix()
+        /** Nothing is painted here, so it is neither drawn nor uploaded. */
+        var blank = true
+    }
+
+    private class Frame(width: Int, height: Int) {
+        val pageToFrame = Matrix()
+        val tiles = (0 until height step TILE).flatMap { top ->
+            (0 until width step TILE).map { left ->
+                Tile(left, top, Bitmap.createBitmap(TILE, TILE, Bitmap.Config.ARGB_8888))
+            }
+        }
+        val width = tiles.maxOf { it.left } + TILE
+        val height = tiles.maxOf { it.top } + TILE
     }
 
     private val worker = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    // No anti-aliasing: neighbouring tiles must meet exactly when scaled.
+    private val tilePaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
     private var front: Frame? = null
     private val spare = ArrayDeque<Frame>()
@@ -94,19 +107,24 @@ class StrokeCache(private val snapshot: () -> List<Item>, private val onReady: (
     fun draw(canvas: Canvas, pageToView: Matrix) {
         val frame = front ?: return
         val toView = Matrix()
-        if (!frame.pageToBitmap.invert(toView)) return
+        if (!frame.pageToFrame.invert(toView)) return
         toView.postConcat(pageToView)
-        canvas.drawBitmap(frame.bitmap, toView, bitmapPaint)
+        canvas.save()
+        canvas.concat(toView)
+        for (tile in frame.tiles) {
+            if (tile.blank) continue
+            canvas.drawBitmap(tile.bitmap, tile.left.toFloat(), tile.top.toFloat(), tilePaint)
+        }
+        canvas.restore()
     }
 
     private fun render() {
         if (rendering || !stale || width == 0) return
         stale = false
         rendering = true
-        // Three bitmaps rotate, so the one being painted is never on screen.
-        val frame = if (spare.size >= 2) spare.removeFirst()
-        else Frame(Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888))
-        frame.pageToBitmap.set(wanted)
+        // Three frames rotate, so the one being painted is never on screen.
+        val frame = if (spare.size >= 2) spare.removeFirst() else Frame(width, height)
+        frame.pageToFrame.set(wanted)
         val items = snapshot()
         val size = width to height
         worker.execute {
@@ -128,29 +146,52 @@ class StrokeCache(private val snapshot: () -> List<Item>, private val onReady: (
         }
     }
 
-    /** Repaints [area], or everything if null. Strokes are drawn oldest first. */
+    /** Repaints [area] (page coordinates), or everything if null. Strokes are drawn oldest first. */
     private fun repaint(frame: Frame, area: RectF?, items: List<Item>) {
-        val canvas = frame.canvas
-        val visible = RectF(0f, 0f, frame.bitmap.width.toFloat(), frame.bitmap.height.toFloat())
-        val toPage = Matrix()
-        if (!frame.pageToBitmap.invert(toPage)) return
-        toPage.mapRect(visible)
-        if (area != null && !visible.intersect(area)) return
-        canvas.save()
-        canvas.setMatrix(frame.pageToBitmap)
-        canvas.clipRect(visible)
-        canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-        // Local paint: the UI thread and the worker may both be here.
-        val ink = Paint(paint)
-        for (item in items) {
-            if (!RectF.intersects(item.bounds, visible)) continue
-            ink.color = item.data.color
-            canvas.drawPath(item.path, ink)
+        // Work in whole frame pixels so no half-cleared fringe is left behind.
+        val pixels = Rect(0, 0, frame.width, frame.height)
+        if (area != null) {
+            val mapped = RectF(area).also { frame.pageToFrame.mapRect(it) }
+            val rounded = Rect().also { mapped.roundOut(it) }
+            if (!pixels.intersect(rounded)) return
         }
-        canvas.restore()
+        val toPage = Matrix()
+        if (!frame.pageToFrame.invert(toPage)) return
+        val region = RectF(pixels).also { toPage.mapRect(it) }
+        val near = items.filter { RectF.intersects(it.bounds, region) }
+
+        // Local objects: the UI thread and the worker may both be here.
+        val ink = Paint(Paint.ANTI_ALIAS_FLAG)
+        val matrix = Matrix()
+        val tileRegion = RectF()
+        for (tile in frame.tiles) {
+            val clip = Rect(tile.left, tile.top, tile.left + TILE, tile.top + TILE)
+            if (!clip.intersect(pixels)) continue
+            tileRegion.set(clip)
+            toPage.mapRect(tileRegion)
+            val inTile = near.filter { RectF.intersects(it.bounds, tileRegion) }
+            // Leaving an untouched blank tile alone spares re-uploading it.
+            if (inTile.isEmpty() && tile.blank) continue
+            if (inTile.isNotEmpty()) tile.blank = false
+            else if (area == null) tile.blank = true
+            clip.offset(-tile.left, -tile.top)
+            val canvas = tile.canvas
+            canvas.save()
+            canvas.clipRect(clip)
+            canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+            matrix.set(frame.pageToFrame)
+            matrix.postTranslate(-tile.left.toFloat(), -tile.top.toFloat())
+            canvas.setMatrix(matrix)
+            for (item in inTile) {
+                ink.color = item.data.color
+                canvas.drawPath(item.path, ink)
+            }
+            canvas.restore()
+        }
     }
 
     private companion object {
         const val MARGIN = 0.2f
+        const val TILE = 512
     }
 }

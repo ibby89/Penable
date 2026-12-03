@@ -62,5 +62,10 @@ class ToolState(private val prefs: SharedPreferences) {
 
     val size get() = sizes[sizeStep]
 
+    /** 0 soft (full width with a light hand), 1 as the pencil reports it, 2 firm. */
+    var pressureResponse: Int
+        get() = prefs.getInt("pressure", 1).coerceIn(0, 2)
+        set(value) = prefs.edit().putInt("pressure", value).apply()
+
     fun brush() = brushFor(tool, color, size)
 }

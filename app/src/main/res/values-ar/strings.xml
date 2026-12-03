@@ -28,4 +28,9 @@
     <string name="small_eraser">ممحاة صغيرة</string>
     <string name="medium_eraser">ممحاة متوسطة</string>
     <string name="large_eraser">ممحاة كبيرة</string>
+    <string name="pressure">الاستجابة للضغط</string>
+    <string name="pressure_value">الاستجابة للضغط: %1$s</string>
+    <string name="pressure_soft">خفيفة</string>
+    <string name="pressure_medium">متوسطة</string>
+    <string name="pressure_firm">قوية</string>
 </resources>

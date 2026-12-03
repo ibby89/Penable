@@ -28,4 +28,9 @@
     <string name="small_eraser">Small eraser</string>
     <string name="medium_eraser">Medium eraser</string>
     <string name="large_eraser">Large eraser</string>
+    <string name="pressure">Pressure response</string>
+    <string name="pressure_value">Pressure response: %1$s</string>
+    <string name="pressure_soft">Soft</string>
+    <string name="pressure_medium">Medium</string>
+    <string name="pressure_firm">Firm</string>
 </resources>

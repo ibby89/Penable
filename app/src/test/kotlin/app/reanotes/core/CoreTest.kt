@@ -199,3 +199,16 @@ class RubberTest {
         assertEquals(1, nearestPreset(0, listOf(1, 2, 4)))
     }
 }
+
+class PressureTest {
+    @Test fun mediumIsUntouched() = assertEquals(0.37f, shapePressure(0.37f, 1), 0f)
+
+    @Test fun softIsStrongerAndFirmWeakerWithTheSameEnds() {
+        assertTrue(shapePressure(0.3f, 0) > 0.3f)
+        assertTrue(shapePressure(0.3f, 2) < 0.3f)
+        for (r in 0..2) {
+            assertEquals(0f, shapePressure(0f, r), 0f)
+            assertEquals(1f, shapePressure(1f, r), 0f)
+        }
+    }
+}

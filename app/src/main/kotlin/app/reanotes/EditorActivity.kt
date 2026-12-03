@@ -7,10 +7,12 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
 import android.view.InputDevice
@@ -33,6 +35,7 @@ import app.reanotes.core.nearestPreset
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.stream.Collectors
 
 private const val INK = 0xFF17202A.toInt()
 private const val CHROME = 0xFFF1F3F4.toInt()
@@ -78,9 +81,17 @@ class EditorActivity : Activity() {
 
     private fun load() {
         disk.execute {
-            val result = runCatching { journal.load().values.map { Item(it, it.toInk()) } }
+            val started = SystemClock.uptimeMillis()
+            val result = runCatching {
+                // Shaping is the slow part and each stroke is independent: use every core.
+                journal.load().values.toList().parallelStream()
+                    .map { Item(it, it.toInk()) }.collect(Collectors.toList())
+            }
             runOnUiThread {
-                result.onSuccess { canvas.show(it) }.onFailure {
+                result.onSuccess {
+                    canvas.show(it)
+                    Log.i("ReaNotes", "loaded ${it.size} strokes in ${SystemClock.uptimeMillis() - started} ms")
+                }.onFailure {
                     Log.e("ReaNotes", "load failed", it)
                     Toast.makeText(this, R.string.load_failed, Toast.LENGTH_LONG).show()
                 }
@@ -316,6 +327,7 @@ class EditorActivity : Activity() {
             setTextColor(INK)
             text = getString(R.string.thickness_value, millimetres())
         }
+        var preview: View? = null
         val slider = SeekBar(this).apply {
             max = toolState.sizes.lastIndex
             progress = toolState.sizeStep
@@ -326,6 +338,7 @@ class EditorActivity : Activity() {
                 override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
                     toolState.sizeStep = value
                     label.text = getString(R.string.thickness_value, millimetres())
+                    preview?.invalidate()
                 }
                 override fun onStartTrackingTouch(bar: SeekBar) {}
                 override fun onStopTrackingTouch(bar: SeekBar) = rebuildTools()
@@ -342,12 +355,24 @@ class EditorActivity : Activity() {
                 dp(44), dp(44),
             )
         }
+        val line = LinePreview(this, toolState)
+        preview = line
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(16), dp(20), dp(16))
             background = rounded(Color.WHITE, 20).apply { setStroke(dp(1), 0xFFD5DADD.toInt()) }
+            addView(
+                TextView(context).apply {
+                    setText(if (toolState.tool == Tool.HIGHLIGHTER) R.string.highlighter else R.string.pen)
+                    textSize = 16f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(INK)
+                },
+            )
+            addView(line, -1, dp(56))
             addView(label)
             addView(slider, -1, dp(48))
+            if (toolState.tool == Tool.PEN) addPressureControl(this)
             addView(TextView(context).apply { setText(R.string.ink_colour); setTextColor(INK) })
             addView(colors)
         }
@@ -356,6 +381,32 @@ class EditorActivity : Activity() {
             elevation = dp(8).toFloat()
             showAsDropDown(anchor)
         }
+    }
+
+    private fun addPressureControl(panel: LinearLayout) {
+        val names = intArrayOf(R.string.pressure_soft, R.string.pressure_medium, R.string.pressure_firm)
+        fun text() = getString(R.string.pressure_value, getString(names[toolState.pressureResponse]))
+        val label = TextView(this).apply {
+            setTextColor(INK)
+            this.text = text()
+        }
+        val slider = SeekBar(this).apply {
+            max = names.lastIndex
+            progress = toolState.pressureResponse
+            contentDescription = getString(R.string.pressure)
+            progressTintList = ColorStateList.valueOf(ACCENT)
+            thumbTintList = ColorStateList.valueOf(ACCENT)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
+                    toolState.pressureResponse = value
+                    label.text = text()
+                }
+                override fun onStartTrackingTouch(bar: SeekBar) {}
+                override fun onStopTrackingTouch(bar: SeekBar) {}
+            })
+        }
+        panel.addView(label)
+        panel.addView(slider, -1, dp(48))
     }
 
     /** The pencil's swipe arrives as a scroll from its own mouse device. */
@@ -391,5 +442,31 @@ class EditorActivity : Activity() {
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+}
+
+/** A sample line in the current colour and thickness, as it looks at normal zoom. */
+private class LinePreview(context: android.content.Context, private val tool: ToolState) : View(context) {
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeCap = android.graphics.Paint.Cap.ROUND
+    }
+    private val path = android.graphics.Path()
+
+    init {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        paint.color = tool.color
+        // A page point is about 1.23 dp with the page fitted to this tablet.
+        paint.strokeWidth = tool.size * 1.23f * resources.displayMetrics.density
+        path.rewind()
+        path.moveTo(w * 0.06f, h * 0.65f)
+        path.cubicTo(w * 0.3f, 0f, w * 0.45f, h * 0.2f, w * 0.55f, h * 0.55f)
+        path.cubicTo(w * 0.68f, h, w * 0.8f, h * 0.8f, w * 0.94f, h * 0.3f)
+        canvas.drawPath(path, paint)
     }
 }
