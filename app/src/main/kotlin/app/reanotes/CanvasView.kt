@@ -114,6 +114,27 @@ class CanvasView(
     /** The gesture in progress is being used on text boxes. */
     private var textPointer = false
     private var toEditor = false
+    private val access by lazy { CanvasAccess(this) }
+
+    override fun getAccessibilityNodeProvider() = access
+
+    /** A screen reader chose something: edit a typed box, or select the object. */
+    fun activate(item: Reachable, edit: Boolean) {
+        text.finish()
+        val box = item.box
+        if (edit && box != null && box.box.picture == null) {
+            lasso.clear()
+            text.edit(item.sheet, box)
+        } else lasso.select(item.sheet, item.key)
+    }
+
+    fun remove(item: Reachable) {
+        text.finish()
+        lasso.select(item.sheet, item.key)
+        lasso.delete()
+        access.changed()
+    }
+
     private val doubleTap by lazy { DoubleTap(context) }
     /** Closer together than a finger's, so that dots in writing are not taken for it. */
     private val penDoubleTap by lazy {
@@ -440,6 +461,12 @@ class CanvasView(
     /** Puts away anything selected: the tool changed, or history is about to. */
     fun deselect() = lasso.clear()
 
+    val selected get() = lasso.active
+
+    fun deleteSelected() = lasso.delete()
+
+    fun turnPage(by: Int) = scrollPage(-by * 8f)
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         // Turning the tablet keeps the place in the notebook.
         val top = if (oldw > 0) visible().top else null
@@ -464,6 +491,7 @@ class CanvasView(
         text.layout()
         selection.layout()
         lasso.layout()
+        access.changed()
         page.invalidate()
     }
 

@@ -40,6 +40,8 @@ private const val SIDEBAR_FROM_DP = 840
 
 /** One line of the list. */
 private const val PICK_PDF = 2
+private const val SAVE_SHARE = 20
+private const val PICK_NOTES = 21
 
 private sealed class Row {
     class Heading(val label: Int) : Row()
@@ -100,6 +102,19 @@ class LibraryActivity : Activity() {
         ) openNotebook(open, null)
     }
 
+    private val sharing by lazy { ShareSheet(this, SAVE_SHARE) }
+
+    override fun onKeyShortcut(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        if (keyCode != android.view.KeyEvent.KEYCODE_F) return super.onKeyShortcut(keyCode, event)
+        startActivity(Intent(this, SearchActivity::class.java))
+        return true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        Backups.automatic(this)
+    }
+
     override fun onStart() {
         super.onStart()
         // Names, covers and dates may have changed while a notebook was open.
@@ -141,7 +156,7 @@ class LibraryActivity : Activity() {
             isClickable = true
             isFocusable = true
             setOnClickListener {
-                NewItemDialog(this@LibraryActivity, folder, ::pickPdf) { id, isFolder ->
+                NewItemDialog(this@LibraryActivity, folder, ::pickPdf, ::pickNotes) { id, isFolder ->
                     if (isFolder) enter(id) else {
                         show()
                         openNotebook(id, null)
@@ -194,10 +209,21 @@ class LibraryActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == SAVE_SHARE) sharing.save(data?.data.takeIf { resultCode == RESULT_OK })
+        if (requestCode == PICK_NOTES && resultCode == RESULT_OK) data?.data?.let(::receiveNotes)
         if (requestCode != PICK_PDF || resultCode != RESULT_OK || data == null) return
         val many = data.clipData
         import(if (many != null) List(many.itemCount) { many.getItemAt(it).uri } else listOfNotNull(data.data))
     }
+
+    private fun pickNotes() {
+        @Suppress("DEPRECATION")
+        startActivityForResult(
+            Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_NOTES,
+        )
+    }
+
+    private fun receiveNotes(uri: Uri) = openNotesFile(this, uri, folder.coerceAtLeast(ROOT), backup = false) { show() }
 
     /** One file is opened at once; several are listed in the folder. */
     private fun import(uris: List<Uri>) {
@@ -222,13 +248,17 @@ class LibraryActivity : Activity() {
         }.filter { it.scheme == "content" }
         // Not again if the system recreates the screen.
         intent.action = null
-        import(uris)
+        if (uris.size == 1 && (intent.type == NOTES_TYPE || contentResolver.getType(uris[0]) == NOTES_TYPE)) {
+            receiveNotes(uris[0])
+        } else import(uris)
         return uris.isNotEmpty()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // A folder chosen in search.
+        intent.getLongExtra(EXTRA_NOTEBOOK, 0).takeIf { it > 0 }?.let(::enter)
         receive(intent)
     }
 
@@ -347,6 +377,7 @@ class LibraryActivity : Activity() {
             if (one != null) {
                 icon(R.drawable.ic_rename, R.string.rename) { rename(one) }
                 if (!one.isFolder) icon(R.drawable.ic_palette, R.string.change_cover) { recolour(one) }
+                if (!one.isFolder) icon(R.drawable.ic_share, R.string.share) { sharing.show(one.id, one.pages[0].id) }
             }
             icon(R.drawable.ic_move, R.string.move) { chooseFolder() }
             icon(R.drawable.ic_copy, R.string.duplicate) { duplicate() }
@@ -380,6 +411,7 @@ class LibraryActivity : Activity() {
             }
         }
         if (sidebar == null) icon(R.drawable.ic_trash, R.string.recently_deleted) { enter(BIN) }
+        icon(R.drawable.ic_search, R.string.search_all) { startActivity(Intent(this, SearchActivity::class.java)) }
         icon(R.drawable.ic_settings, R.string.settings) { startActivity(Intent(this, SettingsActivity::class.java)) }
     }
 

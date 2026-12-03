@@ -80,7 +80,11 @@ class Search(
 
     private val keyboard = activity.getSystemService(InputMethodManager::class.java)
 
-    fun start() {
+    fun start(query: String? = null) {
+        if (query != null) {
+            field.setText(query)
+            return
+        }
         field.requestFocus()
         field.post { keyboard.showSoftInput(field, 0) }
     }
@@ -128,7 +132,7 @@ class Search(
             Store.read(page.id, { it.run() }) { content ->
                 content?.texts?.forEach { box ->
                     val ranges = findAll(box.text, query)
-                    if (ranges.isNotEmpty()) TextItem(box).let { item -> ranges.forEach { here += item.rects(it) } }
+                    if (ranges.isNotEmpty()) here += TextItem(box).found(ranges)
                 }
                 done.countDown()
             }

@@ -7,6 +7,14 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.LocaleManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.text.format.DateUtils
+import android.widget.Toast
+import app.reanotes.core.ROOT
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import android.content.SharedPreferences
 import android.os.Build
 import android.os.Bundle
@@ -73,6 +81,10 @@ enum class Swipe { SIZE, COLOUR, TOOL, OFF }
 
 /** Stored by position. */
 enum class LargeFiles { ASK, ORIGINAL, HIGH, COMPACT }
+
+private const val CREATE_BACKUP = 1
+private const val PICK_FOLDER = 2
+private const val PICK_RESTORE = 3
 
 private val TEXT_SIZES = listOf(12, 14, 18, 24, 32)
 
@@ -188,12 +200,103 @@ class SettingsActivity : Activity() {
             settings.largeFiles.ordinal,
         ) { settings.largeFiles = LargeFiles.entries[it] }
 
+        backup()
+
         group(R.string.app_section)
         if (Build.VERSION.SDK_INT >= 33) language()
         val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
         row(R.string.about, R.string.licence, version) {
             AlertDialog.Builder(this).setTitle(R.string.about).setMessage(R.string.licence_text)
                 .setPositiveButton(android.R.string.ok, null).show()
+        }
+    }
+
+    private val backup by lazy { Backups.prefs(this) }
+
+    private fun backup() {
+        group(R.string.backup)
+        row(R.string.back_up_now, R.string.back_up_hint, lastBackup()) { backUp() }
+        val auto = backup.getBoolean("auto", false)
+        val tree = backup.getString("tree", null)
+        toggle(R.string.auto_backup, if (backup.getBoolean("autoFailed", false)) R.string.auto_failed else R.string.auto_hint, auto) {
+            backup.edit().putBoolean("auto", it).apply()
+            if (it && tree == null) pickFolder()
+        }
+        if (tree != null) {
+            val name = Uri.parse(tree).lastPathSegment.orEmpty().substringAfterLast(':').ifEmpty { "/" }
+            row(R.string.backup_folder, 0, name) { pickFolder() }
+            val counts = listOf(3, 5, 10)
+            choice(R.string.keep_backups, R.string.keep_hint, counts.map { it.toString() }, counts.indexOf(backup.getInt("keep", 5))) {
+                backup.edit().putInt("keep", counts[it]).apply()
+            }
+        }
+        val locked = !backup.getString("password", null).isNullOrEmpty()
+        row(R.string.backup_password, R.string.password_hint, getString(if (locked) R.string.on else R.string.off)) {
+            askPassword(this, R.string.backup_password, R.string.password_warning) {
+                if (it != null) backup.edit().putString("password", it).apply()
+                fill()
+            }
+        }
+        row(R.string.restore, R.string.restore_hint, getString(R.string.choose_file)) {
+            @Suppress("DEPRECATION")
+            startActivityForResult(
+                Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_RESTORE,
+            )
+        }
+    }
+
+    private fun lastBackup(): String {
+        val last = backup.getLong("last", 0)
+        return if (last == 0L) getString(R.string.never)
+        else DateUtils.getRelativeTimeSpanString(last, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
+    }
+
+    private fun backUp() {
+        fun pick() {
+            val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            @Suppress("DEPRECATION")
+            startActivityForResult(
+                Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, "ReaNotes $day$NOTES_SUFFIX"),
+                CREATE_BACKUP,
+            )
+        }
+        // The file would carry the passwords of protected PDFs in the clear.
+        if (backup.getString("password", null).isNullOrEmpty() && Store.library.hasPasswords()) {
+            AlertDialog.Builder(this)
+                .setMessage(R.string.pdf_passwords_warning)
+                .setPositiveButton(R.string.back_up_anyway) { _, _ -> pick() }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
+        } else pick()
+    }
+
+    private fun pickFolder() {
+        @Suppress("DEPRECATION")
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        val uri = data?.data?.takeIf { resultCode == RESULT_OK }
+        when (requestCode) {
+            CREATE_BACKUP -> if (uri != null) {
+                Toast.makeText(this, R.string.backing_up, Toast.LENGTH_SHORT).show()
+                Backups.write(this, uri, backup.getString("password", null)) { ok ->
+                    Toast.makeText(applicationContext, if (ok) R.string.saved else R.string.backup_failed, Toast.LENGTH_LONG).show()
+                    if (!isDestroyed) fill()
+                }
+            }
+            PICK_FOLDER -> {
+                if (uri != null) {
+                    contentResolver.takePersistableUriPermission(
+                        uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                    backup.edit().putString("tree", uri.toString()).putLong("autoLast", 0).apply()
+                } else if (backup.getString("tree", null) == null) backup.edit().putBoolean("auto", false).apply()
+                fill()
+            }
+            PICK_RESTORE -> if (uri != null) openNotesFile(this, uri, ROOT, backup = true) { fill() }
         }
     }
 

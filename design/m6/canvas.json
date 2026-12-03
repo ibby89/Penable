@@ -1,0 +1,125 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-03T22:30:00Z"
+ },
+ "title": "ReaNotes M6: search, backup, accessibility, Arabic",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 755,
+   "h": 1133,
+   "title": "1. Search all notes"
+  },
+  "Backup.dc.html": {
+   "x": 835,
+   "y": 0,
+   "w": 755,
+   "h": 1133,
+   "title": "2. Backup, in Settings"
+  },
+  "Restore.dc.html": {
+   "x": 1670,
+   "y": 0,
+   "w": 755,
+   "h": 1133,
+   "title": "3. Restore"
+  },
+  "ShareNote.dc.html": {
+   "x": 0,
+   "y": 1533,
+   "w": 755,
+   "h": 1133,
+   "title": "4. Share one notebook"
+  },
+  "LargeText.dc.html": {
+   "x": 835,
+   "y": 1533,
+   "w": 755,
+   "h": 1133,
+   "title": "5. Largest system text size"
+  },
+  "ScreenReader.dc.html": {
+   "x": 1670,
+   "y": 1533,
+   "w": 755,
+   "h": 1133,
+   "title": "6. Screen reader"
+  },
+  "ArabicSearch.dc.html": {
+   "x": 0,
+   "y": 3066,
+   "w": 755,
+   "h": 1133,
+   "title": "7. Arabic: search"
+  },
+  "ArabicBackup.dc.html": {
+   "x": 835,
+   "y": 3066,
+   "w": 755,
+   "h": 1133,
+   "title": "8. Arabic: backup"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Backup.dc.html",
+  "Restore.dc.html",
+  "ShareNote.dc.html",
+  "LargeText.dc.html",
+  "ScreenReader.dc.html",
+  "ArabicSearch.dc.html",
+  "ArabicBackup.dc.html"
+ ],
+ "notes": {
+  "a": {
+   "x": 0,
+   "y": 1193,
+   "w": 360,
+   "text": "Opened from the library. Searches names, typed text and PDF text in every notebook; ignores Arabic diacritics. A result opens that page with the match highlighted.\n\nQ1: is search by name and text enough, with handwriting left until OCR?"
+  },
+  "b": {
+   "x": 835,
+   "y": 1193,
+   "w": 360,
+   "text": "Backup is about the app, so it lives in Settings. No account, no network, no storage permission.\n\nQ2: automatic daily backup off until you pick a folder (my proposal)?\nQ3: password optional, off by default?"
+  },
+  "c": {
+   "x": 1670,
+   "y": 1193,
+   "w": 360,
+   "text": "The safe choice is preselected. A damaged or wrong file changes nothing."
+  },
+  "d": {
+   "x": 0,
+   "y": 2726,
+   "w": 360,
+   "text": "Sharing one notebook belongs to the notebook: from its ⋮ menu or a long press in the library."
+  },
+  "e": {
+   "x": 835,
+   "y": 2726,
+   "w": 360,
+   "text": "Every screen follows the system text size without cutting off. Buttons are at least 48 dp, with spoken names; keyboard works throughout."
+  },
+  "f": {
+   "x": 1670,
+   "y": 2726,
+   "w": 360,
+   "text": "The screen reader can reach text boxes, pictures and shapes. Pictures gain an optional description. Handwriting itself cannot be read aloud."
+  },
+  "g": {
+   "x": 0,
+   "y": 4259,
+   "w": 360,
+   "text": "The whole interface mirrors. Q4: please check the wording. Page numbers follow your system's digit style."
+  }
+ },
+ "designSystems": []
+}

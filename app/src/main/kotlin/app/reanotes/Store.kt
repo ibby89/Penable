@@ -55,6 +55,9 @@ object Store {
         disk.execute { library.purgeExpired() }
     }
 
+    /** Runs [work] on the one thread that writes, between saves. */
+    fun <T> onDisk(work: () -> T): T = disk.submit<T> { work() }.get()
+
     private fun journal(page: Long) = journals.getOrPut(page) { Journal(library.pageFile(page)) }
 
     /** Runs a change to the library in the background, then [then] on the UI thread. */

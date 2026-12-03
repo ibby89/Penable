@@ -14,8 +14,9 @@ Current placement:
   pressure sensitivity, hover preview, draw and hold for shapes, scribble to erase,
   paper for new notebooks, font and size for new text boxes (each can follow the last
   used), what to do with large files and pictures,
+  backup (now, automatic, folder, how many to keep, password) and restore,
   interface language, about and licences.
-- **Page / notebook:** add page, change paper, rename, share.
+- **Page / notebook:** add page, change paper, rename, share (as PDF or ReaNotes file).
 - **Tool:** thickness, colour, eraser mode, lasso filter and shape, shape type, dashed and filled.
 
 Rules:

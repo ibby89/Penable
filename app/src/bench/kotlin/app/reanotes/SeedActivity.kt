@@ -139,6 +139,32 @@ class SeedActivity : Activity() {
                     .onFailure { android.util.Log.e("ReaNotes", "export failed", it) }
             }
         }
+        // `--es backup pw` backs up with that password (empty for none) and restores it alongside.
+        intent.getStringExtra("backup")?.let { password ->
+            Store.open(this)
+            val file = android.net.Uri.fromFile(java.io.File(getExternalFilesDir(null), "made.reanotes"))
+            val app = applicationContext
+            val started = System.currentTimeMillis()
+            Backups.write(app, file, password) { ok ->
+                android.util.Log.i("ReaNotes", "backup $ok in ${System.currentTimeMillis() - started} ms")
+                Backups.read(app, file, password, 0, "Restored", false) {
+                    android.util.Log.i("ReaNotes", "restore $it in ${System.currentTimeMillis() - started} ms")
+                }
+            }
+        }
+        // `--es notebook yes` writes the notebook as a shareable file and opens it again.
+        if (intent.hasExtra("notebook")) {
+            Store.open(this)
+            val id = getSharedPreferences("library", MODE_PRIVATE).getLong("open", 0)
+            val file = java.io.File(getExternalFilesDir(null), "one.reanotes")
+            val app = applicationContext
+            Backups.notebook(app, id, file) { ok ->
+                Backups.read(app, android.net.Uri.fromFile(file), null, 0, null, false) {
+                    val names = Store.library.children(0).map { e -> e.name + ":" + e.pages.size }
+                    android.util.Log.i("ReaNotes", "notebook $ok, ${file.length()} bytes, $it, now $names")
+                }
+            }
+        }
         // `--es import yes` runs the made picture through the real import, dialog and all.
         if (intent.hasExtra("import")) {
             Store.open(this)

@@ -35,6 +35,21 @@ To be revisited once the main milestones are done, unless marked otherwise.
 - Highlighter lines snapped by draw and hold are ink, not shapes: double tap does not
   open them (the lasso does).
 
+- The backup password is kept in the app's private storage, so automatic backups can use
+  it. PDF passwords are kept there too.
+- Automatic backup runs when the library screen is left, not on a timer.
+- Library search reads each page as it goes (PDF words are kept after the first time);
+  not yet timed on a large library. It lists the first match on each page.
+- Screen readers reach typed boxes, pictures and shapes, not handwriting. They cannot
+  move or resize objects yet.
+- Not yet tested by hand: backup and restore through the system file screens, automatic
+  backup, opening a ReaNotes file from another app, picture description, TalkBack,
+  largest text size and keyboard shortcuts.
+
+## Release
+
+- No F-Droid release until the OPPO Pencil features are in (M7 stage).
+
 ## To confirm
 
 - Final app name, OPPO SDK, Arabic wording of the interface.

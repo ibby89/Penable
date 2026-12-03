@@ -1,0 +1,4 @@
+<resources>
+    <item name="action_select" type="id" />
+    <item name="action_delete" type="id" />
+</resources>

@@ -48,13 +48,17 @@ class ShareSheet(private val activity: Activity, private val saveRequest: Int) {
             content.addView(group)
             return group
         }
-        val format = group(R.string.share_format, R.string.keep_selectable to true, R.string.flattened to true)
+        val format = group(
+            R.string.share_format, R.string.keep_selectable to true, R.string.flattened to true,
+            R.string.share_notebook to true,
+        )
         val range = group(
             R.string.share_pages, R.string.pages_all to true, R.string.pages_this to true,
             R.string.pages_marked to all.any { it.second.bookmark != null },
         )
         fun start(save: Boolean) {
             fun chosen(group: RadioGroup) = group.indexOfChild(group.findViewById(group.checkedRadioButtonId))
+            if (chosen(format) == 2) return notebookFile(notebook, book.name, save)
             val pages = when (chosen(range)) {
                 1 -> all.filter { it.second.id == current }
                 2 -> all.filter { it.second.bookmark != null }
@@ -63,13 +67,30 @@ class ShareSheet(private val activity: Activity, private val saveRequest: Int) {
             if (pages.isNotEmpty()) build(book.name, pages, chosen(format) == 0, save)
         }
         AlertDialog.Builder(activity)
-            .setTitle(R.string.share_pdf)
+            .setTitle(R.string.share)
             .setView(content)
             .setPositiveButton(R.string.share) { _, _ -> start(false) }
             .setNegativeButton(R.string.save_to_device) { _, _ -> start(true) }
             .setNeutralButton(R.string.cancel, null)
             .show()
     }
+
+    private fun safe(name: String) =
+        name.replace(Regex("[/\\\\:*?\"<>|\\p{Cntrl}]"), " ").trim().trimStart('.').take(60).ifEmpty { "notes" }
+
+    private fun notebookFile(id: Long, name: String, save: Boolean) {
+        val folder = ShareProvider.folder(activity)
+        folder.deleteRecursively()
+        folder.mkdirs()
+        val file = File(folder, safe(name) + NOTES_SUFFIX)
+        Backups.notebook(activity, id, file) { ok ->
+            if (activity.isDestroyed) return@notebook
+            if (!ok) Toast.makeText(activity, R.string.export_failed, Toast.LENGTH_LONG).show()
+            else if (save) saveAs(file) else send(file)
+        }
+    }
+
+    private fun type(file: File) = if (file.name.endsWith(NOTES_SUFFIX)) NOTES_TYPE else "application/pdf"
 
     private fun build(name: String, pages: List<Pair<Int, Page>>, selectable: Boolean, save: Boolean) {
         val message = activity.text(activity.getString(R.string.preparing_pdf), 16f).apply {
@@ -80,8 +101,7 @@ class ShareSheet(private val activity: Activity, private val saveRequest: Int) {
             val folder = ShareProvider.folder(activity)
             folder.deleteRecursively()
             folder.mkdirs()
-            val safe = name.replace(Regex("[/\\\\:*?\"<>|\\p{Cntrl}]"), " ").trim().trimStart('.').take(60).ifEmpty { "notes" }
-            val file = File(folder, "$safe.pdf")
+            val file = File(folder, safe(name) + ".pdf")
             val result = runCatching {
                 val export = Export(activity) { page, of ->
                     activity.runOnUiThread {
@@ -111,7 +131,7 @@ class ShareSheet(private val activity: Activity, private val saveRequest: Int) {
     private fun send(file: File) {
         val uri = ShareProvider.uri(activity, file)
         val intent = Intent(Intent.ACTION_SEND)
-            .setType("application/pdf")
+            .setType(type(file))
             .putExtra(Intent.EXTRA_STREAM, uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         intent.clipData = ClipData.newRawUri(file.name, uri)
@@ -123,7 +143,7 @@ class ShareSheet(private val activity: Activity, private val saveRequest: Int) {
         @Suppress("DEPRECATION")
         activity.startActivityForResult(
             Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("application/pdf").putExtra(Intent.EXTRA_TITLE, file.name),
+                .setType(type(file)).putExtra(Intent.EXTRA_TITLE, file.name),
             saveRequest,
         )
     }

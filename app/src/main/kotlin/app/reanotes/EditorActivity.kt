@@ -98,7 +98,9 @@ class EditorActivity : Activity() {
         setContentView(buildScreen())
         refreshHistoryButtons()
         rebuildTools()
-        canvas.setPages(book.pages.toList(), book.lastPage)
+        val asked = intent.getLongExtra(EXTRA_PAGE, 0)
+        canvas.setPages(book.pages.toList(), if (book.pages.any { it.id == asked }) asked else book.lastPage)
+        intent.getStringExtra(EXTRA_QUERY)?.let { query -> canvas.post { openSearch(query) } }
         getSharedPreferences("library", MODE_PRIVATE).edit().putLong("open", notebook).apply()
     }
 
@@ -165,14 +167,14 @@ class EditorActivity : Activity() {
     private var search: Search? = null
     private lateinit var titleArea: FrameLayout
 
-    private fun openSearch() {
+    private fun openSearch(query: String? = null) {
         canvas.text.finish()
         canvas.deselect()
         val opened = Search(this, { Store.library.get(notebook)?.pages?.toList().orEmpty() }, canvas, ::closeSearch)
         search = opened
         titleArea.addView(opened.view, -1, -1)
         back.set(true)
-        opened.start()
+        opened.start(query)
     }
 
     private fun closeSearch() {
@@ -768,7 +770,23 @@ class EditorActivity : Activity() {
             }
             return true
         }
+        if (canvas.text.editor == null && search == null && shortcut(event)) return true
         return super.dispatchKeyEvent(event)
+    }
+
+    /** Ctrl+F search; Delete and Escape for a selection; Page keys between pages. */
+    private fun shortcut(event: KeyEvent): Boolean {
+        val run: () -> Unit = when {
+            event.isCtrlPressed && event.keyCode == KeyEvent.KEYCODE_F -> ({ openSearch() })
+            event.keyCode == KeyEvent.KEYCODE_FORWARD_DEL || event.keyCode == KeyEvent.KEYCODE_DEL ->
+                if (canvas.selected) canvas::deleteSelected else return false
+            event.keyCode == KeyEvent.KEYCODE_ESCAPE -> if (canvas.selected) canvas::deselect else return false
+            event.keyCode == KeyEvent.KEYCODE_PAGE_DOWN -> ({ canvas.turnPage(1) })
+            event.keyCode == KeyEvent.KEYCODE_PAGE_UP -> ({ canvas.turnPage(-1) })
+            else -> return false
+        }
+        if (event.action == KeyEvent.ACTION_DOWN) run()
+        return true
     }
 }
 

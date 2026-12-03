@@ -25,7 +25,11 @@ class ShareProvider : ContentProvider() {
         return file
     }
 
-    override fun getType(uri: Uri) = if (uri.lastPathSegment == CAPTURE) "image/jpeg" else "application/pdf"
+    override fun getType(uri: Uri) = when {
+        uri.lastPathSegment == CAPTURE -> "image/jpeg"
+        uri.lastPathSegment?.endsWith(NOTES_SUFFIX) == true -> NOTES_TYPE
+        else -> "application/pdf"
+    }
 
     override fun query(uri: Uri, projection: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor {
         val file = file(uri)

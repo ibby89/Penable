@@ -256,6 +256,10 @@ class TextItem(val box: TextBox, pixels: Bitmap? = null) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = box.background }
 
     /** The paragraph whose tick box is at page position (x, y), if any. */
+    /** Where [ranges] of the words are; for a picture, the picture itself. */
+    fun found(ranges: List<IntRange>): List<RectF> =
+        if (box.picture != null) listOf(RectF(bounds)) else ranges.flatMap { rects(it) }
+
     fun checkboxAt(x: Float, y: Float): Int? {
         if (box.picture != null) return null
         val (px, py) = unturned(x, y)

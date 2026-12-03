@@ -140,6 +140,15 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
 
     @Synchronized fun password(doc: Long): String? = passwords[doc]
 
+    /** Whether any protected PDF's password is stored, and so would go into a backup. */
+    @Synchronized fun hasPasswords() = passwords.isNotEmpty()
+
+    /** When anything was last changed. */
+    @Synchronized fun lastModified() = entries.values.maxOfOrNull { maxOf(it.modified, it.deleted) } ?: 0
+
+    @Synchronized fun all(): List<Entry> =
+        entries.values.filter { path(it.id).none { p -> p.deleted != 0L } }
+
     /** A number for a new PDF's file, to copy it to before [createPdfNotebook]. */
     @Synchronized fun newDocument(): Long = nextId++
 
@@ -252,6 +261,53 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
         val limit = clock() - KEEP_DELETED_MS
         entries.values.filter { it.deleted != 0L && it.deleted < limit }.map { it.id }.forEach { destroy(it) }
         if (sweepWanted.exists()) sweepImages()
+    }
+
+    /**
+     * Copies [ids] of [from], with everything in them, into [parent] here, files
+     * and all. Without [ids], everything not in Recently deleted. Returns how many
+     * notebooks arrived.
+     */
+    @Synchronized fun merge(from: Library, parent: Long, ids: List<Long>? = null): Int {
+        val documents = HashMap<Long, Long>()
+        var books = 0
+        fun bring(source: Entry, into: Long) {
+            val entry = Entry(nextId++, into, source.name, source.isFolder, source.modified, source.cover)
+            var last = 0L
+            source.pages.forEach { page ->
+                val pdf = page.pdf?.let { ref ->
+                    val doc = documents.getOrPut(ref.doc) {
+                        val doc = nextId++
+                        copyFile(from.pdfFile(ref.doc), pdfFile(doc))
+                        copyFile(from.viewFile(ref.doc), viewFile(doc))
+                        from.password(ref.doc)?.let { passwords[doc] = it }
+                        doc
+                    }
+                    ref.copy(doc = doc)
+                }
+                val copy = page.copy(id = nextId++, pdf = pdf)
+                val file = from.pageFile(page.id)
+                copyFile(file, pageFile(copy.id))
+                // Pictures are named after their contents, so one of the same name is the same.
+                if (file.exists()) Journal(file).peekTexts().forEach { box ->
+                    box.picture?.let { if (!imageFile(it.file).exists()) copyFile(from.imageFile(it.file), imageFile(it.file)) }
+                }
+                if (page.id == source.lastPage) last = copy.id
+                entry.pages += copy
+            }
+            entry.lastPage = last
+            entries[entry.id] = entry
+            if (!entry.isFolder) books++
+            from.children(source.id).forEach { bring(it, entry.id) }
+        }
+        val roots = ids?.mapNotNull { from.get(it) } ?: from.children(ROOT)
+        roots.forEach { bring(it, parent) }
+        save()
+        return books
+    }
+
+    private fun copyFile(from: File, to: File) {
+        if (from.isFile) from.copyTo(to, overwrite = true)
     }
 
     /** Copies a notebook or folder and everything in it. */

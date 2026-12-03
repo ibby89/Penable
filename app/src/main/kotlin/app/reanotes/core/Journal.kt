@@ -95,6 +95,37 @@ class Journal(private val file: File) {
         return strokes
     }
 
+    /**
+     * Only the typed boxes, without unpacking any ink and without changing the
+     * file: quick enough to search every page of every notebook.
+     */
+    fun peekTexts(): List<TextBox> {
+        if (!file.exists() || file.length() < 4) return emptyList()
+        val bytes = ByteBuffer.wrap(file.readBytes())
+        if (bytes.int != MAGIC) return emptyList()
+        val found = TreeMap<Long, TextBox>()
+        while (bytes.remaining() >= 8) {
+            val length = bytes.int
+            val crc = bytes.int
+            if (length <= 0 || length > bytes.remaining()) break
+            val kind = bytes.get(bytes.position()).toInt()
+            if (kind != TEXT && kind != REMOVE) {
+                bytes.position(bytes.position() + length)
+                continue
+            }
+            val payload = ByteArray(length).also { bytes.get(it) }
+            if (crc32(payload) != crc) break
+            val input = DataInputStream(payload.inputStream())
+            input.readByte()
+            if (kind == TEXT) {
+                val id = input.readVar()
+                val order = input.readVar()
+                found[id] = decodeText(id, order, input.readBytes())
+            } else repeat(input.readVar().toInt()) { found.remove(input.readVar()) }
+        }
+        return found.values.sortedWith(textOrder)
+    }
+
     fun append(edit: Edit) {
         val buffer = ByteArrayOutputStream()
         // Additions first: a write cut short then leaves a duplicate, never a hole.

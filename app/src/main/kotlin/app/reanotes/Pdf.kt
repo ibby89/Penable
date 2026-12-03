@@ -94,6 +94,21 @@ object Pdf {
         return if (read && engine.rects.isEmpty()) Found(matches(lines, query), true) else engine
     }
 
+    /** The words of a page, for searching every notebook at once. */
+    fun words(ref: PdfRef): String {
+        val lines = runCatching { reader(ref.doc)?.text(ref.index) }.getOrNull().orEmpty()
+        val notes = runCatching { PdfFile.open(Store.library.pdfFile(ref.doc)).notes(ref.index) }.getOrNull().orEmpty()
+        var page = lines.joinToString("\n") { it.text }
+        // Where our own reading finds nothing, or guesses, the engine may do better.
+        if (Build.VERSION.SDK_INT >= 35 && (page.isBlank() || !lines.first().exact)) {
+            val engine = runCatching {
+                with(ref.doc) { r -> r.openPage(ref.index).use { p -> p.textContents.joinToString("\n") { it.text } } }
+            }.getOrNull().orEmpty()
+            if (engine.isNotBlank()) page = engine
+        }
+        return (listOf(page) + notes.map { it.text }).joinToString("\n")
+    }
+
     private fun matches(lines: List<TextLine>, query: String): List<RectF> {
         // Lines are joined so that a phrase may run from one to the next.
         val all = lines.joinToString("\n") { it.text }

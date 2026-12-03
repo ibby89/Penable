@@ -4,6 +4,8 @@
 package app.reanotes
 
 import android.content.ClipData
+import android.widget.EditText
+import android.app.AlertDialog
 import android.content.ClipboardManager
 import android.net.Uri
 import android.graphics.Canvas
@@ -425,9 +427,11 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
 
     /** Selects one box already on a page, such as a picture just put there. */
     fun select(sheet: Sheet, id: Long) {
-        val item = sheet.texts.values.firstOrNull { it.box.id == id } ?: return
+        val item = sheet.texts.values.firstOrNull { it.box.id == id }
+        val shape = sheet.items?.values?.filter { it.data.id == id }.orEmpty()
+        if (item == null && shape.isEmpty()) return
         clear()
-        selected = Selected(sheet, emptyList(), listOf(item))
+        selected = Selected(sheet, shape, listOfNotNull(item))
         layout()
         canvas.redraw()
     }
@@ -454,6 +458,11 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
         Clipboard.texts = s.texts.map { it.box }.sortedWith(textOrder)
         Clipboard.x = s.bounds.centerX()
         Clipboard.y = s.bounds.centerY()
+    }
+
+    /** Deletes what is selected. */
+    fun delete() {
+        selected?.let(::delete)
     }
 
     private fun delete(s: Selected) {
@@ -505,6 +514,28 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
     /** The selection's only picture, if that is all it holds. */
     private fun onePicture(s: Selected) =
         s.texts.singleOrNull()?.takeIf { s.strokes.isEmpty() && it.box.picture != null }
+
+    /** Words for a picture, spoken by a screen reader and found by search. */
+    private fun describe(s: Selected, item: TextItem) {
+        val field = EditText(context).apply {
+            setText(item.box.text)
+            setHint(R.string.describe_hint)
+            textDirection = android.view.View.TEXT_DIRECTION_FIRST_STRONG
+            setSelection(length())
+        }
+        AlertDialog.Builder(context)
+            .setTitle(R.string.describe)
+            .setView(FrameLayout(context).apply {
+                setPadding(context.dp(20), context.dp(8), context.dp(20), 0)
+                addView(field)
+            })
+            .setPositiveButton(R.string.save) { _, _ ->
+                val text = field.text.toString().trim()
+                if (text != item.box.text) replace(s, emptyList(), listOf(item.box.copy(id = canvas.newId(), text = text)))
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
 
     /** A quarter turn about the middle. */
     private fun rotate(s: Selected, item: TextItem) {
@@ -589,6 +620,7 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
             R.string.to_back to { restack(s, s.single, false) },
             R.string.delete to { delete(s) },
         ) else if (picture != null) listOf(
+            R.string.describe to { describe(s, picture) },
             R.string.crop to { crop(s, picture) },
             R.string.rotate to { rotate(s, picture) },
             R.string.to_front to { restack(s, picture, true) },

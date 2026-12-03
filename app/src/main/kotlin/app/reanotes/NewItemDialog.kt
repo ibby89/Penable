@@ -24,6 +24,7 @@ class NewItemDialog(
     private val activity: Activity,
     private val parent: Long,
     private val importPdf: () -> Unit,
+    private val openNotes: () -> Unit,
     private val created: (Long, Boolean) -> Unit,
 ) : Dialog(activity, R.style.AppSheet) {
     private val prefs = activity.getSharedPreferences("library", Activity.MODE_PRIVATE)
@@ -94,6 +95,10 @@ class NewItemDialog(
             chip(R.string.import_pdf, false) {
                 dismiss()
                 importPdf()
+            },
+            chip(R.string.open_notes_file, false) {
+                dismiss()
+                openNotes()
             },
         )))
         body.addView(label(R.string.name))
