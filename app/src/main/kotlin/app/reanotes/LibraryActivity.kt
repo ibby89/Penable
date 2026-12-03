@@ -374,6 +374,13 @@ class LibraryActivity : Activity() {
         if (selected.isNotEmpty()) {
             icon(R.drawable.ic_close, R.string.cancel) { goBack() }
             titled(getString(R.string.selected_count, selected.size), 18f)
+            val here = library.children(folder, sort, reverse).map { it.id }
+            if (!selected.containsAll(here)) {
+                icon(R.drawable.ic_select_all, R.string.select_all) {
+                    selected += here
+                    show()
+                }
+            }
             val one = selected.singleOrNull()?.let { library.get(it) }
             if (one != null) {
                 icon(R.drawable.ic_rename, R.string.rename) { rename(one) }

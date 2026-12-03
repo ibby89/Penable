@@ -26,16 +26,20 @@ import app.reanotes.core.pdf.Contents
 import app.reanotes.core.pdf.PdfFile
 
 /**
- * Every page of a notebook. Tap to open; long press selects, and dragging the
- * selected page onto another moves it there.
+ * Every page of a notebook. Tap to open. Long press selects, then taps add and
+ * remove pages; dragging a selected page onto another moves the selection there.
  */
 class PagesActivity : Activity() {
     private var notebook = 0L
-    private var selected = 0L
+    private val selected = LinkedHashSet<Long>()
+    private lateinit var bar: LinearLayout
+    /** Actions that only make sense for a single page. */
+    private val single = mutableListOf<View>()
+    private lateinit var paperAction: View
     private var current = 0L
     private lateinit var grid: GridView
     private lateinit var actions: View
-    private val back = Back(this) { select(0) }
+    private val back = Back(this) { clear() }
 
     private val pages: List<Page> get() = Store.library.get(notebook)?.pages?.toList().orEmpty()
     private enum class Tab { PAGES, CONTENTS, BOOKMARKS }
@@ -52,13 +56,11 @@ class PagesActivity : Activity() {
         Store.open(this)
         notebook = intent.getLongExtra(EXTRA_NOTEBOOK, 0)
         current = intent.getLongExtra(EXTRA_PAGE, 0)
-        val book = Store.library.get(notebook) ?: return finish()
+        if (Store.library.get(notebook) == null) return finish()
 
-        val bar = LinearLayout(this).apply {
+        bar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), 0, dp(12), 0)
-            addView(button(R.drawable.ic_back, R.string.back) { finish() }, dp(48), dp(48))
-            addView(text(book.name, 20f, bold = true).apply { maxLines = 1 })
         }
         grid = GridView(this).apply {
             columnWidth = dp(150)
@@ -76,11 +78,11 @@ class PagesActivity : Activity() {
             addView(
                 LinearLayout(context).apply {
                     gravity = Gravity.CENTER
-                    action(R.string.insert_before) { insert(0) }
-                    action(R.string.insert_after) { insert(1) }
+                    single += action(R.string.insert_before) { insert(0) }
+                    single += action(R.string.insert_after) { insert(1) }
                     action(R.string.duplicate) { duplicate() }
-                    action(R.string.change_paper) { paper() }
-                    action(R.string.delete_page, DANGER) { delete() }
+                    paperAction = action(R.string.change_paper) { paper() }
+                    action(R.string.delete, DANGER) { delete() }
                 },
             )
             visibility = View.GONE
@@ -119,27 +121,62 @@ class PagesActivity : Activity() {
         grid.setSelection(pages.indexOfFirst { it.id == current }.coerceAtLeast(0))
     }
 
-    private fun LinearLayout.action(label: Int, color: Int = INK, run: () -> Unit) {
-        addView(
-            text(getString(label), 15f, color).apply {
-                gravity = Gravity.CENTER
-                setPadding(dp(14), 0, dp(14), 0)
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { run() }
-            },
-            -2, dp(48),
-        )
+    private fun LinearLayout.action(label: Int, color: Int = INK, run: () -> Unit): View {
+        val view = text(getString(label), 15f, color).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(14), 0, dp(14), 0)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { run() }
+        }
+        addView(view, -2, dp(48))
+        return view
     }
 
-    private fun select(page: Long) {
-        selected = page
-        actions.visibility = if (page == 0L) View.GONE else View.VISIBLE
-        back.set(page != 0L)
+    private fun toggle(page: Long) {
+        if (!selected.remove(page)) selected += page
         refresh()
     }
 
+    private fun clear() {
+        selected.clear()
+        refresh()
+    }
+
+    private fun showBar() {
+        val picking = selected.isNotEmpty()
+        bar.removeAllViews()
+        bar.setBackgroundColor(if (picking) TINT else 0)
+        bar.addView(
+            if (picking) button(R.drawable.ic_close, R.string.cancel) { clear() }
+            else button(R.drawable.ic_back, R.string.back) { finish() },
+            dp(48), dp(48),
+        )
+        val title = if (picking) getString(R.string.selected_count, selected.size)
+        else Store.library.get(notebook)?.name.orEmpty()
+        bar.addView(
+            text(title, if (picking) 18f else 20f, bold = true).apply { maxLines = 1 },
+            LinearLayout.LayoutParams(0, -2, 1f),
+        )
+        if (picking && selected.size < pages.size) {
+            bar.addView(
+                button(R.drawable.ic_select_all, R.string.select_all) {
+                    selected += pages.map { it.id }
+                    refresh()
+                },
+                dp(48), dp(48),
+            )
+        }
+    }
+
     private fun refresh() {
+        selected.retainAll(pages.mapTo(HashSet()) { it.id })
+        showBar()
+        actions.visibility = if (selected.isEmpty()) View.GONE else View.VISIBLE
+        single.forEach { it.visibility = if (selected.size == 1) View.VISIBLE else View.GONE }
+        paperAction.visibility =
+            if (pages.any { it.id in selected && it.pdf == null }) View.VISIBLE else View.GONE
+        back.set(selected.isNotEmpty())
         (grid.adapter as BaseAdapter).notifyDataSetChanged()
         (list.adapter as BaseAdapter).notifyDataSetChanged()
         val none = tab == Tab.BOOKMARKS && marked().isEmpty()
@@ -169,7 +206,7 @@ class PagesActivity : Activity() {
                     setOnClickListener {
                         tab = value
                         showTabs()
-                        select(0)
+                        clear()
                     }
                 },
                 -2, -1,
@@ -282,10 +319,10 @@ class PagesActivity : Activity() {
     }
 
     private fun insert(offset: Int) {
-        val i = pages.indexOfFirst { it.id == selected }
+        val i = pages.indexOfFirst { it.id == selected.singleOrNull() }
         if (i < 0) return
         val like = pages[i]
-        Store.change({ addPage(notebook, i + offset, like.paper, like.blankSize) }) { select(0) }
+        Store.change({ addPage(notebook, i + offset, like.paper, like.blankSize) }) { clear() }
     }
 
     private fun append() {
@@ -294,26 +331,30 @@ class PagesActivity : Activity() {
     }
 
     private fun duplicate() {
-        val page = selected
-        Store.change({ duplicatePage(notebook, page) }) { select(0) }
+        val ids = selected.toSet()
+        Store.change({ duplicatePages(notebook, ids) }) { clear() }
     }
 
     private fun paper() {
-        val page = pages.firstOrNull { it.id == selected }?.takeIf { it.pdf == null } ?: return
-        choosePaper(this, page.paper) { paper ->
-            Store.change({ setPaper(notebook, page.id, paper) }) { select(0) }
+        val ids = selected.toSet()
+        val first = pages.firstOrNull { it.id in ids && it.pdf == null } ?: return
+        choosePaper(this, first.paper) { paper ->
+            Store.change({ setPaper(notebook, ids, paper) }) { clear() }
         }
     }
 
     private fun delete() {
-        val i = pages.indexOfFirst { it.id == selected }
+        val ids = selected.toSet()
+        val all = pages
+        val i = all.indexOfFirst { it.id in ids }
         if (i < 0) return
-        val page = selected
-        val name = getString(R.string.page_from, i + 1, Store.library.get(notebook)?.name.orEmpty())
+        val book = Store.library.get(notebook)?.name.orEmpty()
+        val name = if (ids.size == 1) getString(R.string.page_from, i + 1, book)
+        else resources.getQuantityString(R.plurals.pages_from, ids.size, ids.size, book)
         AlertDialog.Builder(this)
-            .setMessage(R.string.delete_page_confirm)
-            .setPositiveButton(R.string.delete_page) { _, _ ->
-                Store.change({ deletePage(notebook, page, name) }) { select(0) }
+            .setMessage(resources.getQuantityString(R.plurals.delete_pages_confirm, ids.size, ids.size))
+            .setPositiveButton(R.string.delete) { _, _ ->
+                Store.change({ deletePages(notebook, ids, name) }) { clear() }
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
@@ -351,7 +392,7 @@ class PagesActivity : Activity() {
                 setPadding(dp(3), dp(3), dp(3), dp(3))
                 background = rounded(
                     0xFFFFFFFF.toInt(), 6, if (page.id == current) ACCENT else LINE,
-                ).apply { if (page.id == selected) setStroke(dp(3), ACCENT) }
+                ).apply { if (page.id in selected) setStroke(dp(3), ACCENT) }
             }
             Thumbs.into(image, page, width)
             cell.addView(
@@ -372,11 +413,12 @@ class PagesActivity : Activity() {
             )
             cell.addView(text((position + 1).toString(), 13f))
             cell.contentDescription = getString(R.string.page_number, position + 1)
-            cell.isSelected = page.id == selected
-            cell.setOnClickListener { if (selected == 0L) open(page.id) else select(page.id) }
+            cell.isSelected = page.id in selected
+            cell.setOnClickListener { if (selected.isEmpty()) open(page.id) else toggle(page.id) }
             cell.setOnLongClickListener {
                 it.startDragAndDrop(ClipData.newPlainText("", ""), View.DragShadowBuilder(it), page.id, 0)
-                select(page.id)
+                selected += page.id
+                refresh()
                 true
             }
             cell.setOnDragListener { v, event ->
@@ -385,10 +427,8 @@ class PagesActivity : Activity() {
                     DragEvent.ACTION_DRAG_ENTERED -> v.alpha = 0.5f
                     DragEvent.ACTION_DRAG_EXITED, DragEvent.ACTION_DRAG_ENDED -> v.alpha = 1f
                     DragEvent.ACTION_DROP -> {
-                        val now = pages
-                        val from = now.indexOfFirst { it.id == dragged }
-                        val to = now.indexOfFirst { it.id == page.id }
-                        if (from != to) Store.change({ movePage(notebook, from, to) }) { select(0) }
+                        val ids = selected + dragged
+                        if (page.id !in ids) Store.change({ movePages(notebook, ids, page.id) }) { clear() }
                     }
                 }
                 true

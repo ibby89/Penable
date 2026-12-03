@@ -125,14 +125,36 @@ class LibraryTest {
         l.ink(second, "second")
         l.movePage(n.id, 1, 0)
         assertEquals(listOf(second, first), l.get(n.id)!!.pages)
-        assertTrue(l.deletePage(n.id, second.id, "removed"))
+        assertTrue(l.deletePages(n.id, setOf(second.id), "removed"))
         assertEquals(listOf(first), l.get(n.id)!!.pages)
         val bin = l.deleted().single()
         assertEquals("second", l.pageFile(bin.pages[0].id).readText())
         // The last page is replaced by a blank one.
-        l.deletePage(n.id, first.id, "also")
+        l.deletePages(n.id, setOf(first.id), "also")
         assertEquals(1, l.get(n.id)!!.pages.size)
         assertFalse(l.get(n.id)!!.pages[0].id == first.id)
+    }
+
+    @Test fun severalPagesMoveCopyAndDeleteTogether() {
+        val l = open()
+        val n = l.book()
+        repeat(4) { l.addPage(n.id, it + 1, Paper.RULED, PageSize.A4) }
+        val (a, b, c, d, e) = l.get(n.id)!!.pages.map { it.id }
+        fun order() = l.get(n.id)!!.pages.map { it.id }
+        l.movePages(n.id, setOf(a, c), d)
+        assertEquals(listOf(b, d, a, c, e), order())
+        l.movePages(n.id, setOf(c, e), b)
+        assertEquals(listOf(c, e, b, d, a), order())
+        l.movePages(n.id, setOf(c, e), e)
+        assertEquals(listOf(c, e, b, d, a), order())
+        l.duplicatePages(n.id, setOf(c, b))
+        assertEquals(7, order().size)
+        assertEquals(listOf(c, e, b), listOf(order()[0], order()[2], order()[3]))
+        l.setPaper(n.id, setOf(c, e), Paper.DOTS)
+        assertEquals(2, l.get(n.id)!!.pages.count { it.paper == Paper.DOTS })
+        l.deletePages(n.id, order().toSet(), "all")
+        assertEquals(1, order().size)
+        assertEquals(7, l.deleted().single().pages.size)
     }
 
     @Test fun adoptingTheFirstReleaseLeavesTheOriginalAlone() {

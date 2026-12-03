@@ -341,14 +341,16 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
         return page
     }
 
-    @Synchronized fun duplicatePage(notebook: Long, pageId: Long) = change(notebook) {
-        val i = it.pages.indexOfFirst { p -> p.id == pageId }
-        if (i >= 0) it.pages.add(i + 1, copyPage(it.pages[i]))
+    /** Each copy goes straight after its original. */
+    @Synchronized fun duplicatePages(notebook: Long, ids: Set<Long>) = change(notebook) {
+        for (i in it.pages.indices.reversed()) {
+            if (it.pages[i].id in ids) it.pages.add(i + 1, copyPage(it.pages[i]))
+        }
     }
 
-    @Synchronized fun setPaper(notebook: Long, pageId: Long, paper: Paper) = change(notebook) {
-        val i = it.pages.indexOfFirst { p -> p.id == pageId }
-        if (i >= 0) it.pages[i] = it.pages[i].copy(paper = paper)
+    /** Pages from a PDF keep the PDF as their paper. */
+    @Synchronized fun setPaper(notebook: Long, ids: Set<Long>, paper: Paper) = change(notebook) {
+        it.pages.replaceAll { p -> if (p.id in ids && p.pdf == null) p.copy(paper = paper) else p }
     }
 
     @Synchronized fun movePage(notebook: Long, from: Int, to: Int) = change(notebook) {
@@ -356,17 +358,34 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
     }
 
     /**
-     * Moves a page to Recently deleted, as a one-page notebook named [name].
+     * Gathers [ids], in their present order, where [target] is: after it when the
+     * first of them comes from before it, otherwise before it.
+     */
+    @Synchronized fun movePages(notebook: Long, ids: Set<Long>, target: Long) {
+        val pages = entries[notebook]?.pages ?: return
+        val to = pages.indexOfFirst { it.id == target }
+        val from = pages.indexOfFirst { it.id in ids }
+        if (to < 0 || from < 0 || target in ids) return
+        change(notebook) {
+            val moving = it.pages.filter { p -> p.id in ids }
+            it.pages.removeAll(moving)
+            val at = it.pages.indexOfFirst { p -> p.id == target }
+            it.pages.addAll(if (from < to) at + 1 else at, moving)
+        }
+    }
+
+    /**
+     * Moves pages to Recently deleted, together as one notebook named [name].
      * A notebook always keeps at least one page.
      */
-    @Synchronized fun deletePage(notebook: Long, pageId: Long, name: String): Boolean {
+    @Synchronized fun deletePages(notebook: Long, ids: Set<Long>, name: String): Boolean {
         val book = entries[notebook] ?: return false
-        val i = book.pages.indexOfFirst { it.id == pageId }
-        if (i < 0) return false
-        val page = book.pages.removeAt(i)
-        if (book.pages.isEmpty()) book.pages += Page(nextId++, page.paper, page.size)
+        val gone = book.pages.filterTo(mutableListOf()) { it.id in ids }
+        if (gone.isEmpty()) return false
+        book.pages.removeAll(gone)
+        if (book.pages.isEmpty()) book.pages += Page(nextId++, gone[0].paper, gone[0].size)
         book.modified = clock()
-        entries[nextId] = Entry(nextId, book.parent, name, false, clock(), book.cover, mutableListOf(page), clock())
+        entries[nextId] = Entry(nextId, book.parent, name, false, clock(), book.cover, gone, clock())
         nextId++
         save()
         return true

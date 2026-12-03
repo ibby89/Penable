@@ -43,7 +43,6 @@
     <string name="insert_after">إدراج بعدها</string>
     <string name="duplicate">تكرار</string>
     <string name="delete_page">حذف الصفحة</string>
-    <string name="delete_page_confirm">نقل هذه الصفحة إلى المحذوفة مؤخراً؟</string>
     <string name="cancel">إلغاء</string>
     <string name="page_from">الصفحة %1$d من %2$s</string>
     <string name="page_number">الصفحة %1$d</string>
@@ -295,4 +294,21 @@
     <string name="spoken_picture">صورة، %1$s</string>
     <string name="spoken_picture_bare">صورة بلا وصف</string>
     <string name="spoken_shape">شكل</string>
+    <string name="select_all">تحديد الكل</string>
+    <plurals name="delete_pages_confirm">
+        <item quantity="zero">نقل %d صفحة إلى المحذوفة مؤخراً؟</item>
+        <item quantity="one">نقل هذه الصفحة إلى المحذوفة مؤخراً؟</item>
+        <item quantity="two">نقل الصفحتين إلى المحذوفة مؤخراً؟</item>
+        <item quantity="few">نقل %d صفحات إلى المحذوفة مؤخراً؟</item>
+        <item quantity="many">نقل %d صفحة إلى المحذوفة مؤخراً؟</item>
+        <item quantity="other">نقل %d صفحة إلى المحذوفة مؤخراً؟</item>
+    </plurals>
+    <plurals name="pages_from">
+        <item quantity="zero">%1$d صفحة من %2$s</item>
+        <item quantity="one">صفحة واحدة من %2$s</item>
+        <item quantity="two">صفحتان من %2$s</item>
+        <item quantity="few">%1$d صفحات من %2$s</item>
+        <item quantity="many">%1$d صفحة من %2$s</item>
+        <item quantity="other">%1$d صفحة من %2$s</item>
+    </plurals>
 </resources>

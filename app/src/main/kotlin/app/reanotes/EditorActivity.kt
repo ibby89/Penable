@@ -301,7 +301,7 @@ class EditorActivity : Activity() {
             menu.add(R.string.add_page_after).setOnMenuItemClickListener { addPage(index); true }
             if (page.pdf == null) menu.add(R.string.change_paper).setOnMenuItemClickListener {
                 choosePaper(this@EditorActivity, page.paper) { paper ->
-                    Store.change({ setPaper(notebook, page.id, paper) }) { refreshPages(page.id) }
+                    Store.change({ setPaper(notebook, setOf(page.id), paper) }) { refreshPages(page.id) }
                 }
                 true
             }

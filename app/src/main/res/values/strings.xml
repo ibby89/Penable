@@ -43,7 +43,6 @@
     <string name="insert_after">Insert after</string>
     <string name="duplicate">Duplicate</string>
     <string name="delete_page">Delete page</string>
-    <string name="delete_page_confirm">Move this page to Recently deleted?</string>
     <string name="cancel">Cancel</string>
     <string name="page_from">Page %1$d from %2$s</string>
     <string name="page_number">Page %1$d</string>
@@ -283,4 +282,13 @@
     <string name="spoken_picture">Picture, %1$s</string>
     <string name="spoken_picture_bare">Picture without a description</string>
     <string name="spoken_shape">Shape</string>
+    <string name="select_all">Select all</string>
+    <plurals name="delete_pages_confirm">
+        <item quantity="one">Move this page to Recently deleted?</item>
+        <item quantity="other">Move %d pages to Recently deleted?</item>
+    </plurals>
+    <plurals name="pages_from">
+        <item quantity="one">%1$d page from %2$s</item>
+        <item quantity="other">%1$d pages from %2$s</item>
+    </plurals>
 </resources>
