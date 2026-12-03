@@ -25,6 +25,17 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/vnd.reanotes" />
             </intent-filter>
+            <!-- File apps that do not know the type, going by the file's name. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.reanotes" />
+                <data android:pathPattern=".*\\..*\\.reanotes" />
+                <data android:pathPattern=".*\\..*\\..*\\.reanotes" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />

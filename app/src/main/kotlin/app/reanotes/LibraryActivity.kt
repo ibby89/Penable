@@ -248,9 +248,10 @@ class LibraryActivity : Activity() {
         }.filter { it.scheme == "content" }
         // Not again if the system recreates the screen.
         intent.action = null
-        if (uris.size == 1 && (intent.type == NOTES_TYPE || contentResolver.getType(uris[0]) == NOTES_TYPE)) {
-            receiveNotes(uris[0])
-        } else import(uris)
+        // The file's own first bytes say what it is, whatever the sender called it.
+        if (uris.size != 1) import(uris) else Backups.inspect(this, uris[0]) { locked ->
+            if (locked == null) import(uris) else receiveNotes(uris[0])
+        }
         return uris.isNotEmpty()
     }
 

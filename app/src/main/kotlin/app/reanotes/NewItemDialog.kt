@@ -114,13 +114,15 @@ class NewItemDialog(
                 }
             })
             body.addView(label(R.string.paper))
+            // Wider with larger text, so that names do not break inside words.
+            val wide = (activity.dp(72) * activity.resources.configuration.fontScale.coerceIn(1f, 2f)).toInt()
             val papers = LinearLayout(context).apply {
                 for ((kind, title) in PAPERS) {
                     addView(LinearLayout(context).apply {
                         orientation = LinearLayout.VERTICAL
                         gravity = Gravity.CENTER_HORIZONTAL
-                        addView(PaperSample(Page(0, kind, PageSize.A5), kind == paper), activity.dp(72), activity.dp(100))
-                        addView(activity.text(activity.getString(title), 13f).apply { gravity = Gravity.CENTER }, activity.dp(72), -2)
+                        addView(PaperSample(Page(0, kind, PageSize.A5), kind == paper), wide, activity.dp(100))
+                        addView(activity.text(activity.getString(title), 13f).apply { gravity = Gravity.CENTER }, wide, -2)
                         isClickable = true
                         isFocusable = true
                         isSelected = kind == paper

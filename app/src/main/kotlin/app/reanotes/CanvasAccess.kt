@@ -6,6 +6,7 @@ package app.reanotes
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Bundle
+import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
@@ -47,6 +48,24 @@ class CanvasAccess(private val canvas: CanvasView) : AccessibilityNodeProvider()
         (boxes + shapes).sortedWith(compareBy({ it.bounds.top }, { it.bounds.left }))
     }.filter { Rect.intersects(inView(it), Rect(0, 0, canvas.width, canvas.height)) }
 
+    private var hovered = -1
+
+    /** A finger exploring the page: says which object is under it. */
+    fun hover(event: MotionEvent): Boolean {
+        if (!manager.isEnabled || !manager.isTouchExplorationEnabled) return false
+        val x = event.x.toInt()
+        val y = event.y.toInt()
+        // The topmost, which is the last listed.
+        val now = if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) -1
+        else shown.indices.lastOrNull { inView(shown[it]).contains(x, y) } ?: -1
+        if (now != hovered) {
+            if (now >= 0) send(now, AccessibilityEvent.TYPE_VIEW_HOVER_ENTER)
+            if (hovered >= 0) send(hovered, AccessibilityEvent.TYPE_VIEW_HOVER_EXIT)
+            hovered = now
+        }
+        return now >= 0
+    }
+
     /** What is in view has changed. Costs nothing unless a screen reader is running. */
     fun changed() {
         if (manager.isEnabled) canvas.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
@@ -60,6 +79,10 @@ class CanvasAccess(private val canvas: CanvasView) : AccessibilityNodeProvider()
             shown = collect()
             val page = canvas.currentPage?.let { canvas.indexOf(it.id) + 1 } ?: 1
             node.contentDescription = context.getString(R.string.page_number, page)
+            // The real views too (action bar, text editor), which a provider would otherwise hide.
+            for (i in 0 until canvas.childCount) {
+                canvas.getChildAt(i).takeIf { it.visibility == View.VISIBLE }?.let(node::addChild)
+            }
             shown.indices.forEach { node.addChild(canvas, it) }
             return node
         }

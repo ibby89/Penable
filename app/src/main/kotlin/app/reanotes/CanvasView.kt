@@ -122,6 +122,9 @@ class CanvasView(
 
     override fun getAccessibilityNodeProvider() = access
 
+    override fun dispatchHoverEvent(event: MotionEvent) =
+        (event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER && access.hover(event)) || super.dispatchHoverEvent(event)
+
     /** A screen reader chose something: edit a typed box, or select the object. */
     fun activate(item: Reachable, edit: Boolean) {
         text.finish()

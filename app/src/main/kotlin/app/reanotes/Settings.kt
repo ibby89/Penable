@@ -131,6 +131,7 @@ class SettingsActivity : Activity() {
             LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = dp(64)
+                setPadding(0, dp(8), 0, dp(8))
                 isClickable = true
                 isFocusable = true
                 contentDescription = "${getString(title)}, $value"
@@ -257,7 +258,7 @@ class SettingsActivity : Activity() {
             @Suppress("DEPRECATION")
             startActivityForResult(
                 Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, "ReaNotes $day$NOTES_SUFFIX"),
+                    .setType(NOTES_TYPE).putExtra(Intent.EXTRA_TITLE, "ReaNotes $day$NOTES_SUFFIX"),
                 CREATE_BACKUP,
             )
         }

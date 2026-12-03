@@ -155,7 +155,7 @@ object Backups {
                 val resolver = app.contentResolver
                 val folder = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
                 val name = AUTO + SimpleDateFormat("yyyy-MM-dd HHmm", Locale.US).format(Date(now)) + NOTES_SUFFIX
-                val to = DocumentsContract.createDocument(resolver, folder, "application/octet-stream", name)!!
+                val to = DocumentsContract.createDocument(resolver, folder, NOTES_TYPE, name)!!
                 try {
                     writeNow(app, to, null, prefs.getString("password", null))
                 } catch (e: Exception) {
@@ -184,7 +184,8 @@ object Backups {
         )?.use {
             while (it.moveToNext()) {
                 val name = it.getString(1)
-                if (name.startsWith(AUTO) && name.endsWith(NOTES_SUFFIX)) ours += name to it.getString(0)
+                // Some file apps change the ending, so only the start is relied on.
+                if (name.startsWith(AUTO)) ours += name to it.getString(0)
             }
         }
         ours.sortedByDescending { it.first }.drop(keep).forEach {
