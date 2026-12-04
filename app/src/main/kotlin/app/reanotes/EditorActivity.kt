@@ -68,6 +68,11 @@ class EditorActivity : Activity() {
     private var popup: PopupWindow? = null
     private val hideHud = Runnable { hud.visibility = View.GONE }
 
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        PenWatch.see(event)
+        return super.dispatchTouchEvent(event)
+    }
+
     /**
      * The navigation bar is put away while a note is open, so that a hand brushing
      * the bottom edge brings it back before it can leave the app.
@@ -612,6 +617,7 @@ class EditorActivity : Activity() {
         popup = PopupWindow(panel, -2, -2, true).apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             elevation = dp(8).toFloat()
+            PenWatch.guard(this)
             showAsDropDown(anchor)
         }
     }
@@ -707,6 +713,7 @@ class EditorActivity : Activity() {
         popup = PopupWindow(panel, dp(312), -2, true).apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             elevation = dp(8).toFloat()
+            PenWatch.guard(this)
             showAsDropDown(anchor)
         }
     }
@@ -764,6 +771,7 @@ class EditorActivity : Activity() {
 
     /** The pencil's swipe arrives as a scroll from its own mouse device. */
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        PenWatch.see(event)
         if (event.actionMasked == MotionEvent.ACTION_SCROLL &&
             event.isFromSource(InputDevice.SOURCE_MOUSE)
         ) {

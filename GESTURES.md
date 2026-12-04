@@ -41,6 +41,9 @@ recordings of real note taking:
   Writing hand setting.
 - A lone finger must move a little before the page does.
 - A touch the system cancels is undone.
+- Tool pop-ups: for 10 seconds after the pencil, a finger outside one neither closes
+  it nor reaches the page (the pencil still does); for 1 second, fingers inside it are
+  ignored too.
 - Three or more contacts are a hand until all of them lift.
 - The navigation bar is hidden while a note is open.
 

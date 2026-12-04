@@ -178,6 +178,7 @@ class FormatBar(private val activity: Activity, private val editor: () -> TextEd
         it.elevation = activity.dp(8).toFloat()
         // Leaves the keyboard where it is.
         it.inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
+        PenWatch.guard(it)
         it.showAsDropDown(anchor)
     }
 
