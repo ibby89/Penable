@@ -169,7 +169,7 @@ class NewItemDialog(
             addView(activity.text(activity.getString(R.string.create), 16f, 0xFFFFFFFF.toInt(), true).apply {
                 gravity = Gravity.CENTER
                 setPadding(activity.dp(28), 0, activity.dp(28), 0)
-                background = activity.rounded(ACCENT, 24)
+                background = activity.rounded(CREATE, 24)
                 setOnClickListener { create(this) }
             }, -2, activity.dp(48))
         })

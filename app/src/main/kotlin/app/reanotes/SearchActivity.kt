@@ -160,7 +160,7 @@ class SearchActivity : Activity() {
     }
 
     private fun marked(line: String, range: IntRange) = SpannableString(line).apply {
-        setSpan(BackgroundColorSpan(0xFFFFE27A.toInt()), range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(BackgroundColorSpan(0xFFCDE8A6.toInt()), range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
     private fun look(query: String, wanted: Scope, mine: Int) {

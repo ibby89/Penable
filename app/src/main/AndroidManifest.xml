@@ -7,7 +7,8 @@
     </queries>
 
     <application
-        android:label="ReaNotes"
+        android:label="Penable"
+        android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:supportsRtl="true"
         android:enableOnBackInvokedCallback="true"
@@ -42,6 +43,9 @@
                 <data android:pathPattern=".*\\.reanotes" />
                 <data android:pathPattern=".*\\..*\\.reanotes" />
                 <data android:pathPattern=".*\\..*\\..*\\.reanotes" />
+                <data android:pathPattern=".*\\.penable" />
+                <data android:pathPattern=".*\\..*\\.penable" />
+                <data android:pathPattern=".*\\..*\\..*\\.penable" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

@@ -138,8 +138,8 @@ class FormatBar(private val activity: Activity, private val editor: () -> TextEd
 
     private fun mark(view: View, on: Boolean) {
         view.isSelected = on
-        view.background = if (on) activity.rounded(TINT, 12) else null
-        val tint = if (on) ACCENT else INK
+        view.background = if (on) activity.rounded(ACCENT, 12) else null
+        val tint = if (on) 0xFFFFFFFF.toInt() else INK
         if (view is ImageButton) view.imageTintList = ColorStateList.valueOf(tint)
         if (view is TextView) view.setTextColor(tint)
     }

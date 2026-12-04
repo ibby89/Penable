@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">ReaNotes</string>
+    <string name="app_name">Penable</string>
     <string name="title">Untitled note</string>
     <string name="undo">Undo</string>
     <string name="redo">Redo</string>
@@ -58,8 +58,8 @@
     <string name="recently_deleted">Recently deleted</string>
     <string name="folders">Folders</string>
     <string name="notebooks">Notebooks</string>
-    <string name="new_item">+  New</string>
-    <string name="empty_folder">Nothing here yet. Tap New to start.</string>
+    <string name="new_item">+  New note</string>
+    <string name="empty_folder">Nothing here yet. Tap New note to start.</string>
     <string name="empty_bin">Nothing here. Deleted items wait here for 30 days.</string>
     <string name="selected_count">%1$d selected</string>
     <string name="rename">Rename</string>
@@ -227,7 +227,7 @@
     <string name="system_language">Same as the tablet</string>
     <string name="about">About</string>
     <string name="licence">Free software under the MPL 2.0</string>
-    <string name="licence_text">ReaNotes is free software. You may use, study, share and change it under the Mozilla Public License, version 2.0: https://mozilla.org/MPL/2.0/</string>
+    <string name="licence_text">Penable is free software. You may use, study, share and change it under the Mozilla Public License, version 2.0: https://mozilla.org/MPL/2.0/</string>
     <string name="insert_picture">Insert picture</string>
     <string name="from_photos">Photos</string>
     <string name="from_camera">Camera</string>
@@ -274,9 +274,9 @@
     <string name="restoring">Opening the file…</string>
     <string name="restored">Notes added</string>
     <string name="restored_folder">Restored %1$s</string>
-    <string name="not_notes_file">This is not a ReaNotes file, or it is damaged. Nothing was changed.</string>
-    <string name="share_notebook">ReaNotes notebook (stays editable; all pages)</string>
-    <string name="open_notes_file">ReaNotes file</string>
+    <string name="not_notes_file">This is not a Penable file, or it is damaged. Nothing was changed.</string>
+    <string name="share_notebook">Penable notebook (stays editable; all pages)</string>
+    <string name="open_notes_file">Penable file</string>
     <string name="describe">Describe</string>
     <string name="describe_hint">What the picture shows</string>
     <string name="select">Select</string>
@@ -323,4 +323,6 @@
     <string name="lost_paper">The paper style is shown as plain.</string>
     <string name="lost_list_markers">Some list bullets or numbers became indents only.</string>
     <string name="lost_caption">Picture captions are not imported.</string>
+    <string name="show_panel">Show side panel</string>
+    <string name="hide_panel">Hide side panel</string>
 </resources>

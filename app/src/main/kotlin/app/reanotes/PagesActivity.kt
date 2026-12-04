@@ -377,7 +377,7 @@ class PagesActivity : Activity() {
             }
             if (position >= all.size) {
                 cell.addView(
-                    text(getString(R.string.add_page), 15f, ACCENT).apply {
+                    text(getString(R.string.add_page), 15f, CREATE).apply {
                         gravity = Gravity.CENTER
                         background = rounded(0, 6, LINE)
                     },

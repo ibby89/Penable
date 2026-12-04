@@ -31,12 +31,18 @@ import android.widget.ScrollView
 import android.widget.TextView
 import app.reanotes.core.Entry
 import app.reanotes.core.KEEP_DELETED_MS
+import app.reanotes.core.Page
 import app.reanotes.core.ROOT
 import app.reanotes.core.Sort
+import java.text.Collator
 
 /** Where the list shows Recently deleted instead of a folder. */
 private const val BIN = -1L
-private const val SIDEBAR_FROM_DP = 840
+/** Where it shows the bookmarked pages of every notebook. */
+private const val BOOKMARKED = -2L
+/** Wide enough for the side panel: a small tablet held upright is. */
+private const val SIDEBAR_FROM_DP = 700
+private const val RAIL_DP = 64
 
 /** One line of the list. */
 private const val PICK_PDF = 2
@@ -51,6 +57,7 @@ private sealed class Row {
     class Books(val entries: List<Entry>) : Row()
     class Line(val entry: Entry) : Row()
     class Empty(val label: Int) : Row()
+    class Mark(val entry: Entry, val page: Page, val number: Int) : Row()
 }
 
 /**
@@ -75,6 +82,8 @@ class LibraryActivity : Activity() {
     private lateinit var list: ListView
     private lateinit var add: TextView
     private var sidebar: LinearLayout? = null
+    /** The side panel closed to a strip of icons, the app's own still at the top. */
+    private var closed = false
     private var rows = listOf<Row>()
     private var columns = 3
 
@@ -93,6 +102,7 @@ class LibraryActivity : Activity() {
         grid = prefs.getBoolean("grid", true)
         sort = Sort.entries.getOrElse(prefs.getInt("sort", 0)) { Sort.NAME }
         reverse = prefs.getBoolean("reverse", false)
+        closed = prefs.getBoolean("panelClosed", false)
         folder = prefs.getLong("folder", ROOT)
         if (folder > 0 && library.get(folder)?.deleted != 0L) folder = ROOT
         build()
@@ -136,8 +146,13 @@ class LibraryActivity : Activity() {
 
     private fun build() {
         val wide = resources.configuration.screenWidthDp >= SIDEBAR_FROM_DP
-        val contentDp = resources.configuration.screenWidthDp - if (wide) 264 else 0
-        columns = (contentDp / 230).coerceIn(2, 6)
+        val sideDp = when {
+            closed -> RAIL_DP
+            resources.configuration.screenWidthDp >= 840 -> 264
+            else -> 216
+        }
+        val contentDp = resources.configuration.screenWidthDp - if (wide) sideDp else 0
+        columns = (contentDp / 180).coerceIn(2, 6)
 
         header = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -158,7 +173,7 @@ class LibraryActivity : Activity() {
         add = text(getString(R.string.new_item), 16f, 0xFFFFFFFF.toInt(), true).apply {
             gravity = Gravity.CENTER
             setPadding(dp(24), 0, dp(24), 0)
-            background = rounded(ACCENT, 28)
+            background = rounded(CREATE, 30)
             elevation = dp(6).toFloat()
             isClickable = true
             isFocusable = true
@@ -174,6 +189,7 @@ class LibraryActivity : Activity() {
 
         val main = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            addView(searchBar(), LinearLayout.LayoutParams(-1, dp(52)).apply { setMargins(dp(24), dp(16), dp(24), dp(4)) })
             addView(header, -1, dp(64))
             addView(android.widget.HorizontalScrollView(context).apply { addView(crumbs) }, -1, -2)
             addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -186,21 +202,68 @@ class LibraryActivity : Activity() {
         }
         sidebar = if (wide) LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+            val edge = dp(if (closed) 8 else 12)
+            setPadding(edge, dp(16), edge, dp(12))
         } else null
         setContentView(
             LinearLayout(this).apply {
-                setBackgroundColor(0xFFFFFFFF.toInt())
+                setBackgroundColor(CHROME)
                 sidebar?.let {
-                    addView(ScrollView(context).apply {
-                        setBackgroundColor(CHROME)
-                        addView(it)
-                    }, dp(264), -1)
+                    addView(it, dp(sideDp), -1)
+                    addView(View(context).apply { setBackgroundColor(LINE) }, 1, -1)
                 }
                 addView(content, LinearLayout.LayoutParams(0, -1, 1f))
                 fitSystemBars(this@LibraryActivity)
             },
         )
+    }
+
+    private fun togglePanel() {
+        closed = !closed
+        prefs.edit().putBoolean("panelClosed", closed).apply()
+        build()
+        show()
+    }
+
+    /** The closed panel: the app's icon opens it again; the main places stay one tap away. */
+    private fun showRail(side: LinearLayout) {
+        fun icon(icon: Int, label: Int, here: Boolean, run: () -> Unit) = button(icon, label) { run() }.also {
+            it.isSelected = here
+            if (here) it.background = rounded(TINT, 12)
+            side.addView(it, -1, dp(48))
+        }
+        side.addView(ImageButton(this).apply {
+            setImageResource(R.mipmap.ic_launcher)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+            background = null
+            contentDescription = getString(R.string.show_panel)
+            tooltipText = contentDescription
+            setOnClickListener { togglePanel() }
+        }, -1, dp(48))
+        side.addView(View(this), -1, dp(12))
+        acceptDrop(icon(R.drawable.ic_home, R.string.my_notes, folder == ROOT) { enter(ROOT) }, ROOT)
+        icon(R.drawable.ic_bookmark, R.string.bookmarks, folder == BOOKMARKED) { enter(BOOKMARKED) }
+        // Folders open the panel, where they are listed by name.
+        icon(R.drawable.ic_folder, R.string.folders, folder > 0) { togglePanel() }
+        side.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
+        icon(R.drawable.ic_trash, R.string.recently_deleted, folder == BIN) { enter(BIN) }
+        icon(R.drawable.ic_settings, R.string.settings, false) {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+    }
+
+    /** Looks like a field, and is the way into search. */
+    private fun searchBar() = text(getString(R.string.search_all), 15f, MUTED).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        setPaddingRelative(dp(18), 0, dp(18), 0)
+        background = rounded(0xFFFFFFFF.toInt(), 26, LINE)
+        setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0)
+        compoundDrawableTintList = ColorStateList.valueOf(MUTED)
+        compoundDrawablePadding = dp(12)
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { startActivity(Intent(this@LibraryActivity, SearchActivity::class.java)) }
     }
 
     // Importing
@@ -292,7 +355,7 @@ class LibraryActivity : Activity() {
         if (list.childCount > 0) scrolled[folder] = list.firstVisiblePosition to list.getChildAt(0).top - list.paddingTop
         folder = to
         selected.clear()
-        if (to != BIN) prefs.edit().putLong("folder", to).apply()
+        if (to >= 0) prefs.edit().putLong("folder", to).apply()
         show()
         val (row, top) = scrolled[to] ?: (0 to 0)
         list.setSelectionFromTop(row, top)
@@ -304,7 +367,7 @@ class LibraryActivity : Activity() {
                 selected.clear()
                 show()
             }
-            folder == BIN -> enter(ROOT)
+            folder < 0 -> enter(ROOT)
             folder != ROOT -> enter(library.get(folder)?.parent ?: ROOT)
         }
     }
@@ -317,8 +380,9 @@ class LibraryActivity : Activity() {
         if (!back.handle()) super.onBackPressed()
     }
 
-    private fun openNotebook(id: Long, from: View?) {
+    private fun openNotebook(id: Long, from: View?, page: Long = 0) {
         val intent = Intent(this, EditorActivity::class.java).putExtra(EXTRA_NOTEBOOK, id)
+        if (page != 0L) intent.putExtra(EXTRA_PAGE, page)
         // The notebook grows out of its cover.
         val options = from?.let { ActivityOptions.makeScaleUpAnimation(it, 0, 0, it.width, it.height).toBundle() }
         startActivity(intent, options)
@@ -343,8 +407,12 @@ class LibraryActivity : Activity() {
     private fun show() {
         if (folder > 0 && library.get(folder)?.deleted != 0L) folder = ROOT
         selected.retainAll { library.get(it)?.deleted == 0L }
-        val entries = if (folder == BIN) library.deleted() else library.children(folder, sort, reverse)
-        rows = buildList {
+        val entries = when (folder) {
+            BIN -> library.deleted()
+            BOOKMARKED -> emptyList()
+            else -> library.children(folder, sort, reverse)
+        }
+        rows = if (folder == BOOKMARKED) bookmarked() else buildList {
             when {
                 entries.isEmpty() -> add(Row.Empty(if (folder == BIN) R.string.empty_bin else R.string.empty_folder))
                 folder == BIN -> entries.forEach { add(Row.Line(it)) }
@@ -366,7 +434,7 @@ class LibraryActivity : Activity() {
             }
         }
         adapter.notifyDataSetChanged()
-        add.visibility = if (folder == BIN || selected.isNotEmpty()) View.GONE else View.VISIBLE
+        add.visibility = if (folder < 0 || selected.isNotEmpty()) View.GONE else View.VISIBLE
         showHeader()
         showCrumbs()
         showSidebar()
@@ -376,7 +444,16 @@ class LibraryActivity : Activity() {
     private fun title() = when (folder) {
         ROOT -> getString(R.string.my_notes)
         BIN -> getString(R.string.recently_deleted)
+        BOOKMARKED -> getString(R.string.bookmarks)
         else -> library.get(folder)?.name.orEmpty()
+    }
+
+    private fun bookmarked(): List<Row> {
+        val books = library.all().filter { !it.isFolder }.sortedWith(compareBy(Collator.getInstance()) { it.name })
+        val marks = books.flatMap { book ->
+            book.pages.mapIndexedNotNull { i, page -> page.bookmark?.let { Row.Mark(book, page, i + 1) } }
+        }
+        return marks.ifEmpty { listOf(Row.Empty(R.string.no_bookmarks)) }
     }
 
     private fun showHeader() {
@@ -416,8 +493,16 @@ class LibraryActivity : Activity() {
             return
         }
         if (folder != ROOT) icon(R.drawable.ic_back, R.string.back) { goBack() }
-        titled(title(), 24f)
-        if (folder == BIN) return
+        titled(title(), 28f)
+        if (folder < 0) return
+        icon(R.drawable.ic_sort, R.string.sort) { anchor ->
+            PopupMenu(this, anchor).apply {
+                listOf(R.string.sort_name, R.string.sort_modified, R.string.sort_size).forEachIndexed { i, label ->
+                    menu.add(label).setOnMenuItemClickListener { sortBy(Sort.entries[i]); true }
+                }
+                show()
+            }
+        }
         for ((isGrid, drawable, label) in listOf(
             Triple(true, R.drawable.ic_grid, R.string.grid_view),
             Triple(false, R.drawable.ic_list, R.string.list_view),
@@ -429,20 +514,13 @@ class LibraryActivity : Activity() {
             }
             view.isSelected = grid == isGrid
             if (grid == isGrid) {
-                view.background = rounded(TINT, 20)
-                view.imageTintList = ColorStateList.valueOf(ACCENT)
+                view.background = rounded(ACCENT, 12)
+                view.imageTintList = ColorStateList.valueOf(0xFFFFFFFF.toInt())
             }
         }
-        icon(R.drawable.ic_sort, R.string.sort) { anchor ->
-            PopupMenu(this, anchor).apply {
-                listOf(R.string.sort_name, R.string.sort_modified, R.string.sort_size).forEachIndexed { i, label ->
-                    menu.add(label).setOnMenuItemClickListener { sortBy(Sort.entries[i]); true }
-                }
-                show()
-            }
-        }
-        if (sidebar == null) icon(R.drawable.ic_trash, R.string.recently_deleted) { enter(BIN) }
-        icon(R.drawable.ic_search, R.string.search_all) { startActivity(Intent(this, SearchActivity::class.java)) }
+        if (sidebar != null) return
+        icon(R.drawable.ic_bookmark, R.string.bookmarks) { enter(BOOKMARKED) }
+        icon(R.drawable.ic_trash, R.string.recently_deleted) { enter(BIN) }
         icon(R.drawable.ic_settings, R.string.settings) { startActivity(Intent(this, SettingsActivity::class.java)) }
     }
 
@@ -467,7 +545,7 @@ class LibraryActivity : Activity() {
                 dp(16), dp(16),
             )
             val here = i == path.lastIndex
-            val crumb = text(name, 14f, if (here) INK else ACCENT, here).apply {
+            val crumb = text(name, 14f, if (here) INK else MUTED, here).apply {
                 gravity = Gravity.CENTER
                 setPadding(dp(8), 0, dp(8), 0)
                 if (!here) setOnClickListener { enter(id) }
@@ -479,35 +557,76 @@ class LibraryActivity : Activity() {
 
     private fun showSidebar() {
         val side = sidebar ?: return
+        val scroll = (side.getChildAt(1) as? ScrollView)?.scrollY ?: 0
         side.removeAllViews()
-        fun item(label: String, icon: Int, id: Long, depth: Int) {
-            val here = folder == id
-            val view = text(label, 15f, if (here) ACCENT else INK).apply {
+        if (closed) return showRail(side)
+        val counts = library.all().groupingBy { it.parent }.eachCount()
+        fun item(into: LinearLayout, label: String, icon: Int, here: Boolean, depth: Int = 0, count: Int? = null, run: () -> Unit): View {
+            val row = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
-                compoundDrawableTintList = ColorStateList.valueOf(if (here) ACCENT else INK)
-                compoundDrawablePadding = dp(12)
-                setPaddingRelative(dp(12 + 20 * depth), 0, dp(12), 0)
+                setPaddingRelative(dp(12 + 16 * depth), 0, dp(12), 0)
                 if (here) background = rounded(TINT, 12)
                 isClickable = true
                 isFocusable = true
-                setOnClickListener { enter(id) }
+                isSelected = here
+                setOnClickListener { run() }
+                addView(ImageView(context).apply {
+                    setImageResource(icon)
+                    imageTintList = ColorStateList.valueOf(if (here) INK else MUTED)
+                }, dp(20), dp(20))
+                addView(text(label, 15f, bold = here).apply {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setPaddingRelative(dp(12), 0, dp(8), 0)
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                if (count != null) addView(text(count.toString(), 13f, MUTED))
             }
-            if (id != BIN) acceptDrop(view, id)
-            side.addView(view, -1, dp(48))
+            into.addView(row, -1, dp(48))
+            return row
         }
-        item(getString(R.string.my_notes), R.drawable.ic_home, ROOT, 0)
+        // The name stays in Latin letters, mark first, in every language.
+        val name = LinearLayout(this).apply {
+            val rtl = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            gravity = Gravity.CENTER_VERTICAL or if (rtl) Gravity.RIGHT else Gravity.LEFT
+            setPadding(dp(8), 0, dp(4), 0)
+            addView(ImageView(context).apply { setImageResource(R.mipmap.ic_launcher) }, dp(34), dp(34))
+            addView(text("Penable", 22f, bold = true).apply { setPadding(dp(10), 0, 0, 0) })
+            contentDescription = getString(R.string.hide_panel)
+            tooltipText = contentDescription
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { togglePanel() }
+        }
+        side.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(12))
+            addView(name, LinearLayout.LayoutParams(0, dp(48), 1f))
+            addView(button(R.drawable.ic_back, R.string.hide_panel) { togglePanel() }, dp(40), dp(48))
+        }, -1, -2)
+        val places = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        acceptDrop(item(places, getString(R.string.my_notes), R.drawable.ic_home, folder == ROOT) { enter(ROOT) }, ROOT)
+        item(places, getString(R.string.bookmarks), R.drawable.ic_bookmark, folder == BOOKMARKED) { enter(BOOKMARKED) }
         val folders = library.folders().groupBy { it.parent }
+        if (folders.isNotEmpty()) {
+            places.addView(text(getString(R.string.folders), 13f, MUTED, true).apply { setPadding(dp(12), dp(16), dp(12), dp(4)) })
+        }
         fun branch(parent: Long, depth: Int) {
-            folders[parent].orEmpty().sortedBy { it.name.lowercase() }.forEach {
-                item(it.name, R.drawable.ic_folder, it.id, depth)
+            folders[parent].orEmpty().sortedWith(compareBy(Collator.getInstance()) { it.name }).forEach {
+                val row = item(places, it.name, R.drawable.ic_folder, folder == it.id, depth, counts[it.id] ?: 0) { enter(it.id) }
+                acceptDrop(row, it.id)
                 if (depth < 6) branch(it.id, depth + 1)
             }
         }
-        branch(ROOT, 1)
-        item(getString(R.string.recently_deleted), R.drawable.ic_trash, BIN, 0)
+        branch(ROOT, 0)
+        side.addView(ScrollView(this).apply {
+            addView(places)
+            post { scrollTo(0, scroll) }
+        }, LinearLayout.LayoutParams(-1, 0, 1f))
+        item(side, getString(R.string.recently_deleted), R.drawable.ic_trash, folder == BIN) { enter(BIN) }
+        item(side, getString(R.string.settings), R.drawable.ic_settings, false) {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
     }
 
     private fun details(entry: Entry): Pair<String, String> {
@@ -531,6 +650,27 @@ class LibraryActivity : Activity() {
         is Row.Folders -> cells(row.entries, (columns - 1).coerceAtLeast(2), ::folderCard)
         is Row.Books -> cells(row.entries, columns, ::bookCard)
         is Row.Line -> line(row.entry)
+        is Row.Mark -> markLine(row)
+    }
+
+    /** A bookmarked page: tap to open the notebook there. */
+    private fun markLine(mark: Row.Mark) = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(76)
+        setPadding(dp(8), 0, dp(8), 0)
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { openNotebook(mark.entry.id, it, mark.page.id) }
+        val picture = TopCropImage(context).apply { background = rounded(0xFFFFFFFF.toInt(), 6, LINE) }
+        Thumbs.into(picture, mark.page, dp(48))
+        addView(picture, dp(48), dp(62))
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPaddingRelative(dp(16), 0, dp(8), 0)
+            val number = getString(R.string.page_number, mark.number)
+            addView(text(mark.page.bookmark?.ifEmpty { null } ?: number, 16f, bold = true))
+            addView(text("${mark.entry.name} · $number", 13f, MUTED))
+        }, LinearLayout.LayoutParams(0, -2, 1f))
     }
 
     private fun cells(entries: List<Entry>, count: Int, card: (Entry) -> View) = LinearLayout(this).apply {
@@ -579,7 +719,7 @@ class LibraryActivity : Activity() {
         background = if (entry.id in selected) rounded(TINT, 14, ACCENT) else rounded(0xFFFFFFFF.toInt(), 14, LINE)
         addView(ImageView(context).apply {
             setImageResource(R.drawable.ic_folder)
-            imageTintList = ColorStateList.valueOf(ACCENT)
+            imageTintList = ColorStateList.valueOf(MUTED)
         }, dp(24), dp(24))
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -591,7 +731,8 @@ class LibraryActivity : Activity() {
     }
 
     private fun cover(entry: Entry, width: Int) = FrameLayout(this).apply {
-        background = rounded(0xFFFFFFFF.toInt(), 10, LINE)
+        background = rounded(0xFFFFFFFF.toInt(), 14, LINE)
+        clipToOutline = true
         setPadding(dp(1), dp(1), dp(1), dp(1))
         val page = TopCropImage(context)
         entry.pages.firstOrNull()?.let { Thumbs.into(page, it, width) }
@@ -607,14 +748,18 @@ class LibraryActivity : Activity() {
         setPadding(dp(4), dp(4), dp(4), dp(4))
         if (entry.id in selected) background = rounded(TINT, 14, ACCENT)
         val picture = cover(entry, dp(180))
-        addView(picture, -1, dp(240))
-        addView(text(entry.name, 15f).apply {
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, dp(8), 0, 0)
-        })
+        addView(picture, -1, dp(224))
         val (modified, size) = details(entry)
-        addView(text("$size · $modified", 13f, MUTED).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+        addView(LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, 0)
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(text(entry.name, 15f, bold = true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                addView(text("$size · $modified", 13f, MUTED).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            if (selected.isEmpty()) addView(button(R.drawable.ic_more, R.string.more) { toggle(entry.id) }, dp(40), dp(48))
+        })
         behave(this, entry)
     }
 

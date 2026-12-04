@@ -18,6 +18,14 @@ import kotlin.random.Random
 class BackupTest {
     @get:Rule val temp = TemporaryFolder()
 
+    @Test fun oldAndNewNamedAutomaticBackupsAgeTogether() {
+        val names = listOf(
+            "ReaNotes auto 2026-12-01 0900.reanotes", "Penable auto 2026-12-03 0900.penable",
+            "ReaNotes auto 2026-12-02 0900.reanotes", "Penable 2026-11-01.penable",
+        )
+        assertEquals(listOf("ReaNotes auto 2026-12-01 0900.reanotes"), staleBackups(names, 2))
+    }
+
     /** A folder holding a notebook with a typed box, a picture and a protected PDF. */
     private fun sample(): Library {
         val library = Library(temp.newFolder())

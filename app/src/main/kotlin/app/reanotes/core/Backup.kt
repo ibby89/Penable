@@ -193,3 +193,12 @@ object Backup {
         override fun available() = plain.size - at
     }
 }
+
+/** Both names: automatic backups made before the rename still count and age out. */
+private val AUTO_NAMES = listOf("Penable auto ", "ReaNotes auto ")
+
+/** The automatic backups beyond the newest [keep], by the date in the name. Other files are never listed. */
+fun staleBackups(names: List<String>, keep: Int): List<String> =
+    names.filter { name -> AUTO_NAMES.any(name::startsWith) }
+        .sortedByDescending { it.substringAfter(" auto ") }
+        .drop(keep)

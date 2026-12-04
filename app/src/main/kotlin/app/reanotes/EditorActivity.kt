@@ -266,7 +266,7 @@ class EditorActivity : Activity() {
 
     private fun showBookmark(marked: Boolean) {
         bookmark.setImageResource(if (marked) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark)
-        bookmark.imageTintList = ColorStateList.valueOf(if (marked) ACCENT else INK)
+        bookmark.imageTintList = ColorStateList.valueOf(if (marked) CREATE else INK)
         bookmark.isSelected = marked
     }
 
@@ -492,15 +492,15 @@ class EditorActivity : Activity() {
 
     private fun select(view: ImageButton, selected: Boolean) {
         view.isSelected = selected
-        view.background = if (selected) rounded(TINT, 12) else null
-        view.imageTintList = ColorStateList.valueOf(if (selected) ACCENT else INK)
+        view.background = if (selected) rounded(ACCENT, 12) else null
+        view.imageTintList = ColorStateList.valueOf(if (selected) Color.WHITE else INK)
     }
 
     private fun swatch(color: Int, name: Int, onPick: () -> Unit) =
         swatch(this, color, getString(name), toolState.color == color, onPick)
 
     private fun separator() = View(this).apply {
-        setBackgroundColor(0xFFD5DADD.toInt())
+        setBackgroundColor(LINE)
         layoutParams = LinearLayout.LayoutParams(dp(1), dp(24)).apply { marginStart = dp(6); marginEnd = dp(6) }
     }
 
@@ -700,12 +700,12 @@ class EditorActivity : Activity() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(16), dp(20), dp(16))
-            background = rounded(Color.WHITE, 20).apply { setStroke(dp(1), 0xFFD5DADD.toInt()) }
+            background = rounded(Color.WHITE, 20).apply { setStroke(dp(1), LINE) }
             addView(
                 TextView(context).apply {
                     setText(if (toolState.tool == Tool.HIGHLIGHTER) R.string.highlighter else R.string.pen)
                     textSize = 16f
-                    typeface = Typeface.DEFAULT_BOLD
+                    typeface = face(true)
                     setTextColor(INK)
                 },
             )

@@ -3,6 +3,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 package app.reanotes
 
+import app.reanotes.core.staleBackups
 import android.content.Context
 import android.net.Uri
 import android.os.Handler
@@ -20,8 +21,9 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 const val NOTES_TYPE = "application/vnd.reanotes"
-const val NOTES_SUFFIX = ".reanotes"
-private const val AUTO = "ReaNotes auto "
+// New files; ".reanotes" ones from before the rename open as before. The MIME type stays.
+const val NOTES_SUFFIX = ".penable"
+private const val AUTO = "Penable auto "
 private const val DAY = 24L * 60 * 60 * 1000
 
 /** What reading a file came to. */
@@ -185,10 +187,11 @@ object Backups {
             while (it.moveToNext()) {
                 val name = it.getString(1)
                 // Some file apps change the ending, so only the start is relied on.
-                if (name.startsWith(AUTO)) ours += name to it.getString(0)
+                ours += name to it.getString(0)
             }
         }
-        ours.sortedByDescending { it.first }.drop(keep).forEach {
+        val stale = staleBackups(ours.map { it.first }, keep).toSet()
+        ours.filter { it.first in stale }.forEach {
             DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(tree, it.second))
         }
     }

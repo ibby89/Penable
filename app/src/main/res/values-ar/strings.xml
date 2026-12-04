@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">ReaNotes</string>
+    <string name="app_name">Penable</string>
     <string name="title">ملاحظة بلا عنوان</string>
     <string name="undo">تراجع</string>
     <string name="redo">إعادة</string>
@@ -58,8 +58,8 @@
     <string name="recently_deleted">المحذوفة مؤخراً</string>
     <string name="folders">المجلدات</string>
     <string name="notebooks">الدفاتر</string>
-    <string name="new_item">+  جديد</string>
-    <string name="empty_folder">لا شيء هنا بعد. اضغط «جديد» للبدء.</string>
+    <string name="new_item">+  ملاحظة جديدة</string>
+    <string name="empty_folder">لا شيء هنا بعد. اضغط «ملاحظة جديدة» للبدء.</string>
     <string name="empty_bin">لا شيء هنا. تبقى العناصر المحذوفة 30 يوماً.</string>
     <string name="selected_count">المحدد: %1$d</string>
     <string name="rename">إعادة تسمية</string>
@@ -239,7 +239,7 @@
     <string name="system_language">لغة الجهاز</string>
     <string name="about">حول التطبيق</string>
     <string name="licence">برنامج حر بموجب رخصة MPL 2.0</string>
-    <string name="licence_text">ReaNotes برنامج حر. يمكنك استخدامه ودراسته ومشاركته وتعديله بموجب رخصة موزيلا العامة، الإصدار 2.0: https://mozilla.org/MPL/2.0/</string>
+    <string name="licence_text">Penable برنامج حر. يمكنك استخدامه ودراسته ومشاركته وتعديله بموجب رخصة موزيلا العامة، الإصدار 2.0: https://mozilla.org/MPL/2.0/</string>
     <string name="insert_picture">إدراج صورة</string>
     <string name="from_photos">الصور</string>
     <string name="from_camera">الكاميرا</string>
@@ -286,9 +286,9 @@
     <string name="restoring">جارٍ فتح الملف…</string>
     <string name="restored">أُضيفت الملاحظات</string>
     <string name="restored_folder">الملاحظات المستعادة %1$s</string>
-    <string name="not_notes_file">هذا ليس ملف ReaNotes أو أنه تالف. لم يتغيّر شيء.</string>
-    <string name="share_notebook">دفتر ReaNotes (يبقى قابلًا للتعديل؛ كل الصفحات)</string>
-    <string name="open_notes_file">ملف ReaNotes</string>
+    <string name="not_notes_file">هذا ليس ملف Penable أو أنه تالف. لم يتغيّر شيء.</string>
+    <string name="share_notebook">دفتر Penable (يبقى قابلًا للتعديل؛ كل الصفحات)</string>
+    <string name="open_notes_file">ملف Penable</string>
     <string name="describe">وصف</string>
     <string name="describe_hint">ما تعرضه الصورة</string>
     <string name="select">تحديد</string>
@@ -343,4 +343,6 @@
     <string name="lost_paper">يظهر نمط الورق على أنه فارغ.</string>
     <string name="lost_list_markers">تحوّلت بعض رموز القوائم أو أرقامها إلى مسافات بادئة فقط.</string>
     <string name="lost_caption">لم تُستورد تعليقات الصور.</string>
+    <string name="show_panel">إظهار الشريط الجانبي</string>
+    <string name="hide_panel">إخفاء الشريط الجانبي</string>
 </resources>

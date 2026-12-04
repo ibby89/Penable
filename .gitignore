@@ -5,3 +5,4 @@ local.properties
 *.jks
 .DS_Store
 notability/
+screenshots/

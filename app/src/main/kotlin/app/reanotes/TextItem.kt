@@ -67,6 +67,19 @@ object Fonts {
 
     val naskh by lazy { naskhFamily("Regular", "Bold") }
 
+    /** Nunito Sans, then IBM Plex Sans Arabic, then the system's fonts for other scripts. */
+    val ui: Typeface by lazy {
+        fun family(name: String) = FontFamily.Builder(FontFile.Builder(app.assets, "fonts/$name-Regular.ttf").build())
+            .addFont(FontFile.Builder(app.assets, "fonts/$name-Bold.ttf").build())
+            .build()
+        runCatching {
+            Typeface.CustomFallbackBuilder(family("NunitoSans"))
+                .addCustomFallback(family("IBMPlexSansArabic"))
+                .setSystemFallback("sans-serif")
+                .build()
+        }.getOrDefault(Typeface.DEFAULT)
+    }
+
     /**
      * Some systems (ColorOS among them) answer "serif" with their sans face, so
      * Android's own serif files are used directly where they exist.

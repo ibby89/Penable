@@ -285,7 +285,7 @@ class SettingsActivity : Activity() {
             @Suppress("DEPRECATION")
             startActivityForResult(
                 Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType(NOTES_TYPE).putExtra(Intent.EXTRA_TITLE, "ReaNotes $day$NOTES_SUFFIX"),
+                    .setType(NOTES_TYPE).putExtra(Intent.EXTRA_TITLE, "Penable $day$NOTES_SUFFIX"),
                 CREATE_BACKUP,
             )
         }

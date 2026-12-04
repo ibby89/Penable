@@ -42,8 +42,8 @@ To be revisited once the main milestones are done, unless marked otherwise.
   not yet timed on a large library. It lists the first match on each page.
 - Screen readers reach typed boxes, pictures and shapes, not handwriting. They cannot
   move or resize objects yet.
-- On ColorOS, tapping a `.reanotes` file in My Files does not offer ReaNotes (it hides the
-  file's name from apps). Use Share there, or New, ReaNotes file inside the app.
+- On ColorOS, tapping a `.penable` (or older `.reanotes`) file in My Files does not offer Penable (it hides the
+  file's name from apps). Use Share there, or New, Penable file inside the app.
 - Not yet tested by hand: TalkBack gestures and spoken output, and keyboard shortcuts.
 
 ## Notability import

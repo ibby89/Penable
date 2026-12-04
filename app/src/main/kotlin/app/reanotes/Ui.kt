@@ -26,13 +26,15 @@ import android.widget.ImageView
 import android.widget.TextView
 import app.reanotes.core.Paper
 
-const val INK = 0xFF17202A.toInt()
-const val CHROME = 0xFFF1F3F4.toInt()
-const val ACCENT = 0xFF1D4E89.toInt()
-const val TINT = 0xFFDDE8F6.toInt()
-const val MUTED = 0xFF505A63.toInt()
-const val LINE = 0xFFD5DADD.toInt()
-const val DANGER = 0xFFB3261E.toInt()
+/* Graphite and red pen: selection is graphite, red only creates, DANGER only deletes. */
+const val INK = 0xFF232428.toInt()
+const val CHROME = 0xFFF6F6F6.toInt()
+const val ACCENT = INK
+const val TINT = 0xFFE6E6EA.toInt()
+const val MUTED = 0xFF585A61.toInt()
+const val LINE = 0xFFDDDEE2.toInt()
+const val CREATE = 0xFFB23A28.toInt()
+const val DANGER = 0xFFA3261C.toInt()
 
 const val EXTRA_NOTEBOOK = "notebook"
 const val EXTRA_PAGE = "page"
@@ -60,23 +62,15 @@ val PAPERS = listOf(
 
 fun Context.dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
-/** Noto Naskh Arabic for Arabic; Latin falls back to the system font. */
-val textFace: Typeface get() = Fonts.naskh
-val boldFace: Typeface by lazy { Typeface.create(Fonts.naskh, Typeface.BOLD) }
-
-/** Whether the interface or [value] needs the Arabic face. */
-fun faceFor(value: CharSequence, bold: Boolean): Typeface =
-    if (value.any { it in '؀'..'ۿ' || it in 'ݐ'..'ݿ' }) {
-        if (bold) boldFace else textFace
-    } else if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+/** The interface face. Text boxes in notes keep their own fonts. */
+fun face(bold: Boolean): Typeface = if (bold) boldFace else Fonts.ui
+private val boldFace: Typeface by lazy { Typeface.create(Fonts.ui, Typeface.BOLD) }
 
 fun Context.text(value: CharSequence, size: Float, color: Int = INK, bold: Boolean = false) =
     TextView(this).also {
         it.text = value
-        it.typeface = faceFor(value, bold)
-        // Naskh draws smaller than the Latin face at the same size.
-        val naskh = textFace !== Typeface.DEFAULT && (it.typeface === textFace || it.typeface === boldFace)
-        it.textSize = if (naskh) size * 1.15f else size
+        it.typeface = face(bold)
+        it.textSize = size
         it.setTextColor(color)
         // Names line up with the interface, whatever language they are in.
         it.textDirection = View.TEXT_DIRECTION_LOCALE

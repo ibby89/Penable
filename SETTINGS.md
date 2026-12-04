@@ -16,7 +16,7 @@ Current placement:
   used), what to do with large files and pictures,
   backup (now, automatic, folder, how many to keep, password) and restore,
   interface language, about and licences.
-- **Page / notebook:** add page, change paper, rename, share (as PDF or ReaNotes file).
+- **Page / notebook:** add page, change paper, rename, share (as PDF or Penable file).
 - **Tool:** thickness, colour, eraser mode, lasso filter and shape, shape type, dashed and filled.
 
 Rules:
