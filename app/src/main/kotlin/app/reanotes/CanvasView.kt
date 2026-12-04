@@ -138,7 +138,7 @@ class CanvasView(
     private var underHand = false
     /** A second finger has been down, so the one left behind must not throw the page. */
     private var noFling = false
-    /** Where the pencil was last, for the temporary touch log. */
+    /** Where the pencil was last. */
     private var penX = 0f
     private var penY = 0f
     private var fingers = 0
@@ -690,7 +690,7 @@ class CanvasView(
             } else {
                 lasso.touch(event, 0)
                 if (tapped) fingerDoubleTap(event.x, event.y) else if (single) fingerTap(event.x, event.y)
-                finished(event, single || tapped)
+                finished(event)
                 return true
             }
         }
@@ -719,7 +719,7 @@ class CanvasView(
             if (tapped) fingerDoubleTap(event.x, event.y) else if (single) fingerTap(event.x, event.y)
         }
         if (penPointer == -1 && !penNear && !palmLock && !palm) moveFingers(event) else fingers = 0
-        finished(event, single || tapped)
+        finished(event)
         if (action == MotionEvent.ACTION_CANCEL) pull = 0f
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) released()
         return true
@@ -739,7 +739,6 @@ class CanvasView(
             penX = event.getX(i)
             penY = event.getY(i)
         }
-        logTouch(event)
         // The system says a finger was not meant: undo what the gesture has done.
         if (action == MotionEvent.ACTION_POINTER_UP && event.flags and MotionEvent.FLAG_CANCELED != 0 &&
             !isPencil(event.getToolType(event.actionIndex))
@@ -767,34 +766,7 @@ class CanvasView(
         if (contacts == 1 && dy > SCROLL_DP * density && dy > abs(event.x - tapX)) dragged = true
     }
 
-    /**
-     * TEMPORARY, for tuning palm rejection (remove afterwards): each finger as it lands
-     * and lifts, and where it landed from the pencil. No note content.
-     */
-    private fun logTouch(event: MotionEvent) {
-        val action = event.actionMasked
-        val down = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN
-        val up = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP ||
-            action == MotionEvent.ACTION_CANCEL
-        if (!down && !up) return
-        for (i in 0 until event.pointerCount) {
-            if (action != MotionEvent.ACTION_CANCEL && i != event.actionIndex) continue
-            if (isPencil(event.getToolType(i))) continue
-            val x = event.getX(i).toInt()
-            val y = event.getY(i).toInt()
-            Log.i(
-                "Palm",
-                "${if (down) "down" else "up"} t=${event.eventTime} id=${event.getPointerId(i)} " +
-                    "type=${event.getToolType(i)} x=$x y=$y size=${event.getSize(i)} " +
-                    "major=${event.getTouchMajor(i).toInt()} fromPen=${x - penX.toInt()},${y - penY.toInt()} " +
-                    "sincePen=${guard.sincePen(event.eventTime)} near=$penNear n=${event.pointerCount} " +
-                    "action=$action flags=${event.flags} hand=$underHand view=${width}x$height",
-            )
-        }
-    }
-
     private fun penArrived(now: Long) {
-        Log.i("Palm", "pen t=$now")
         val back = guard.penArrived(now) ?: return
         before = null
         putBack(back)
@@ -808,13 +780,12 @@ class CanvasView(
         if (!old.typing && text.editor != null) text.finish()
         pull = 0f
         if (moved) {
-            Log.i("Palm", "undone")
             updateMatrices()
         }
     }
 
-    /** The end of a finger gesture. What it did while writing is noted, for tuning: no content. */
-    private fun finished(event: MotionEvent, tapped: Boolean) {
+    /** The end of a finger gesture. */
+    private fun finished(event: MotionEvent) {
         val action = event.actionMasked
         if (action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL) return
         val old = before ?: return
@@ -825,12 +796,6 @@ class CanvasView(
         guard.ended(event.eventTime, meant && !palm && !cancelled)
         // A clear gesture the system merely took over stays; anything else cancelled is reversed.
         if (cancelled && !meant) return putBack(old)
-        val since = guard.sincePen(event.downTime)
-        if (since > 10_000) return
-        val zoomed = old.scale != viewport.scale
-        val moved = old.x != viewport.offsetX || old.y != viewport.offsetY
-        val did = if (zoomed) "zoom" else if (moved) "scroll" else if (tapped) "tap" else return
-        Log.i("Palm", "$did sincePen=$since contacts=$contacts")
     }
 
     /** True when [event] is the lift of a short, still, single finger. */

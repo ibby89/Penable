@@ -4,7 +4,6 @@
 package app.reanotes
 
 import android.annotation.SuppressLint
-import android.util.Log
 import android.view.MotionEvent
 import android.widget.PopupWindow
 import app.reanotes.core.PalmGuard
@@ -39,8 +38,6 @@ object PenWatch {
                 val outside = event.x < 0 || event.y < 0 || event.x >= view.width || event.y >= view.height
                 val since = event.eventTime - last
                 ignoring = !isPencil(event) && since < if (outside) PalmGuard.HAND_MS else PalmGuard.QUIET_MS
-                // Temporary, with the rest of the palm log.
-                if (ignoring) Log.i("Palm", "popup ignored outside=$outside sincePen=$since")
             }
             // A pencil joining a palm's gesture is still let through.
             ignoring && !isPencil(event)

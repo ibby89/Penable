@@ -315,4 +315,8 @@
     <string name="writing_hand_hint">تساعد على تجاهل راحة يدك المستندة</string>
     <string name="hand_right">اليمنى</string>
     <string name="hand_left">اليسرى</string>
+    <string name="double_tap">النقر المزدوج على القلم</string>
+    <string name="double_tap_hint">عند فتح ملاحظة</string>
+    <string name="tap_eraser">القلم والممحاة</string>
+    <string name="tap_colour">اللون التالي</string>
 </resources>

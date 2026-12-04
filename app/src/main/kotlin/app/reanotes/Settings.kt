@@ -49,6 +49,10 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("leftHanded", false)
         set(value) = prefs.edit().putBoolean("leftHanded", value).apply()
 
+    var doubleTap: PencilTap
+        get() = PencilTap.entries.getOrElse(int("doubleTap", 0)) { PencilTap.ERASER }
+        set(value) = put("doubleTap", value.ordinal)
+
     var hover: Boolean
         get() = prefs.getBoolean("hover", true)
         set(value) = prefs.edit().putBoolean("hover", value).apply()
@@ -82,6 +86,17 @@ class Settings(context: Context) {
 }
 
 enum class Swipe { SIZE, COLOUR, TOOL, OFF }
+
+/** What the pencil's double tap does. Stored by position. */
+enum class PencilTap { ERASER, TOOL, COLOUR, OFF }
+
+/** OPPO's tablets announce the pencil's double tap to apps that hold this. */
+const val DOUBLE_TAP_PERMISSION = "com.oplus.ipemanager.permission.receiver.DOUBLE_CLICK"
+const val DOUBLE_TAP_ACTION = "com.oplus.ipemanager.action.PENCIL_DOUBLE_CLICK"
+
+/** Whether this tablet can announce a double tap at all. */
+fun hasDoubleTap(context: Context) =
+    runCatching { context.packageManager.getPermissionInfo(DOUBLE_TAP_PERMISSION, 0) }.isSuccess
 
 /** Stored by position. */
 enum class LargeFiles { ASK, ORIGINAL, HIGH, COMPACT }
@@ -178,6 +193,10 @@ class SettingsActivity : Activity() {
             R.string.swipe_action, R.string.swipe_hint,
             strings(R.string.thickness, R.string.colour, R.string.swipe_tool, R.string.off), settings.swipe.ordinal,
         ) { settings.swipe = Swipe.entries[it] }
+        if (hasDoubleTap(this)) choice(
+            R.string.double_tap, R.string.double_tap_hint,
+            strings(R.string.tap_eraser, R.string.swipe_tool, R.string.tap_colour, R.string.off), settings.doubleTap.ordinal,
+        ) { settings.doubleTap = PencilTap.entries[it] }
         choice(
             R.string.pressure, R.string.pressure_hint,
             strings(R.string.pressure_soft, R.string.pressure_medium, R.string.pressure_firm), settings.pressure,

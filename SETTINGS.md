@@ -10,7 +10,7 @@ Agreed 2026-12-03. Check every new option against this before adding it.
 
 Current placement:
 
-- **Global:** writing hand (for palm rejection), pencil swipe action (stroke size by default; colour, tool or off),
+- **Global:** writing hand (for palm rejection), pencil double tap (where the tablet announces it), pencil swipe action (stroke size by default; colour, tool or off),
   pressure sensitivity, hover preview, draw and hold for shapes, scribble to erase,
   paper for new notebooks, font and size for new text boxes (each can follow the last
   used), what to do with large files and pictures,
@@ -24,5 +24,5 @@ Rules:
 - Each option lives in one place only.
 - A global default (such as paper for new notebooks) never changes existing notes.
 - Library view choices (sort, grid or list) stay on the library screen.
-- Nothing is shown that cannot work (the pencil's double tap and squeeze wait for
+- Nothing is shown that cannot work (the pencil's squeeze waits for
   OPPO's SDK).

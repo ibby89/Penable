@@ -3,6 +3,9 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 package app.reanotes
 
+import android.content.IntentFilter
+import android.content.Context
+import android.content.BroadcastReceiver
 import android.view.WindowInsetsController
 import android.view.WindowInsets
 import android.annotation.SuppressLint
@@ -366,6 +369,7 @@ class EditorActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        unregisterReceiver(tapReceiver)
         // What is being typed is saved before the app can be closed.
         if (notebook != 0L && ::canvas.isInitialized) canvas.text.finish()
         val page = canvas.takeIf { notebook != 0L && Store.library.get(notebook) != null }?.currentPage ?: return
@@ -750,11 +754,62 @@ class EditorActivity : Activity() {
                 } else getString(R.string.thickness_value, millimetres())
             }
         }
+        announce(said)
+    }
+
+    /** Shows what the pencil just changed. */
+    private fun announce(said: String) {
         rebuildTools()
         hud.text = said
         hud.visibility = View.VISIBLE
         hud.removeCallbacks(hideHud)
         hud.postDelayed(hideHud, 1200)
+    }
+
+    private fun switchTool(to: Tool) {
+        canvas.text.finish()
+        canvas.deselect()
+        previousTool = toolState.tool
+        toolState.tool = to
+        announce(toolName(to))
+    }
+
+    /** What a double tap of the pencil does is chosen in Settings. */
+    private fun doubleTapped() {
+        val tool = toolState.tool
+        when (settings.doubleTap) {
+            PencilTap.OFF -> return
+            // To the eraser, and from it back to what was in use.
+            PencilTap.ERASER -> switchTool(
+                if (tool != Tool.ERASER) Tool.ERASER
+                else previousTool.takeIf { it != Tool.ERASER } ?: Tool.PEN,
+            )
+            PencilTap.TOOL -> switchTool(previousTool)
+            PencilTap.COLOUR -> {
+                if (tool != Tool.PEN && tool != Tool.HIGHLIGHTER && tool != Tool.SHAPE) return
+                val colors = toolState.colors
+                val next = colors[Math.floorMod(colors.indexOfFirst { it.first == toolState.color } + 1, colors.size)]
+                toolState.color = next.first
+                announce(getString(next.second))
+            }
+        }
+        popup?.dismiss()
+    }
+
+    private val tapReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == DOUBLE_TAP_ACTION && notebook != 0L) doubleTapped()
+        }
+    }
+
+    /** Only the note in front listens. */
+    @SuppressLint("UnspecifiedRegisterReceiverFlag") // the flag does not exist before Android 13
+    override fun onResume() {
+        super.onResume()
+        val filter = IntentFilter(DOUBLE_TAP_ACTION)
+        // Exported, as the announcement comes from another app: OPPO's pencil service.
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(tapReceiver, filter, RECEIVER_EXPORTED)
+        else registerReceiver(tapReceiver, filter)
     }
 
     private fun toolName(tool: Tool) = getString(

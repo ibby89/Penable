@@ -295,4 +295,8 @@
     <string name="writing_hand_hint">Helps ignore your resting palm</string>
     <string name="hand_right">Right</string>
     <string name="hand_left">Left</string>
+    <string name="double_tap">Pencil double-tap</string>
+    <string name="double_tap_hint">While a note is open</string>
+    <string name="tap_eraser">Pen and eraser</string>
+    <string name="tap_colour">Next colour</string>
 </resources>
