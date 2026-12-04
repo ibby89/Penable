@@ -49,6 +49,9 @@ import kotlin.math.hypot
 private const val FAR = 1_000_000
 /** How far a finger must drag to scroll soon after writing. */
 private const val SCROLL_DP = 45
+/** How much two fingers must spread or close, and for how long, to be surely a pinch. */
+private const val PINCH_DP = 45
+private const val PINCH_MS = 150L
 private const val GAP = 12f // between pages, in points
 
 /** A page in the column. [items] is null until its ink has been loaded. */
@@ -125,6 +128,10 @@ class CanvasView(
     /** A doubtful gesture has been dragged far enough to scroll. */
     private var unlocked = false
     private var dragged = false
+    /** Two fingers have clearly spread or closed. */
+    private var pinched = false
+    private var pinchFrom = 0f
+    private var doubleTapped = false
     private var fingers = 0
     private var focusX = 0f
     private var focusY = 0f
@@ -640,6 +647,8 @@ class CanvasView(
             contacts = 1
             unlocked = false
             dragged = false
+            pinched = false
+            doubleTapped = false
             doubtful = finger && guard.quiet(event.eventTime)
             before = null
             if (finger) {
@@ -658,6 +667,7 @@ class CanvasView(
         // Fed every touch, so that a second tap on what the first selected still counts.
         val tapped = doubleTap.feed(event) && !doubtful && !palm
         val single = fingerTapped(event) && !doubtful && !palm
+        if (tapped) doubleTapped = true
         if (fingerOnLasso) {
             // A second finger means the page was meant after all.
             if (action == MotionEvent.ACTION_POINTER_DOWN) {
@@ -722,6 +732,13 @@ class CanvasView(
             if (fingerOnLasso) lasso.up(cancelled = true)
             fingerOnLasso = false
         }
+        if (event.pointerCount == 2) {
+            val apart = hypot(event.getX(1) - event.getX(0), event.getY(1) - event.getY(0))
+            if (action == MotionEvent.ACTION_POINTER_DOWN) pinchFrom = apart
+            else if (abs(apart - pinchFrom) > PINCH_DP * density &&
+                event.eventTime - event.downTime > PINCH_MS
+            ) pinched = true
+        }
         val dy = abs(event.y - tapY)
         if (contacts == 1 && dy > SCROLL_DP * density && dy > abs(event.x - tapX)) dragged = true
     }
@@ -751,7 +768,9 @@ class CanvasView(
         if (action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL) return
         val old = before ?: return
         before = null
-        guard.ended(event.eventTime, dragged && !palm && action == MotionEvent.ACTION_UP)
+        // A clear scroll, pinch or double tap was meant, and the pencil does not undo it.
+        val meant = dragged || (pinched && !doubtful) || doubleTapped
+        guard.ended(event.eventTime, meant && !palm && action == MotionEvent.ACTION_UP)
         val since = guard.sincePen(event.downTime)
         if (since > 10_000) return
         val zoomed = old.scale != viewport.scale

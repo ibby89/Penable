@@ -33,7 +33,8 @@ recordings of real note taking:
 - For 1 second after writing, finger taps and pinches are ignored. One finger still
   scrolls once dragged about 45 dp up or down.
 - When the pencil arrives, whatever a touch did in the second before is undone, except
-  a clear scroll like the one above.
+  a clear scroll like the one above, a clear pinch (the two fingers spreading or closing
+  about 45 dp over more than a moment) or a double tap.
 - Three or more contacts are a hand until all of them lift.
 - The navigation bar is hidden while a note is open.
 

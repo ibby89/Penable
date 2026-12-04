@@ -31,7 +31,7 @@ class PalmGuard<V> {
         touches += Touch(before)
     }
 
-    /** [deliberate]: a lone finger that scrolled a good way, which is never undone. */
+    /** [deliberate]: a clear scroll, pinch or double tap, which is never undone. */
     fun ended(now: Long, deliberate: Boolean) {
         val touch = touches.lastOrNull()?.takeIf { it.end == null } ?: return
         touch.end = now
