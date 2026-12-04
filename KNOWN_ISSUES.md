@@ -46,6 +46,16 @@ To be revisited once the main milestones are done, unless marked otherwise.
   file's name from apps). Use Share there, or New, ReaNotes file inside the app.
 - Not yet tested by hand: TalkBack gestures and spoken output, and keyboard shortcuts.
 
+## Notability import
+
+- The format is unpublished; tried on 299 notes from versions 8 to 16, compared with
+  Notability's own PDF exports.
+- Fonts show as Sans. Text typed on the page is placed approximately.
+- Not imported: audio, highlights on a PDF's own text, drawing attached to pictures,
+  captions, empty trailing pages, empty folders in a zip.
+- Ruled lines are paler than Notability's. Pages with no PDF are always 803 pt tall.
+- Not yet tried: a zip or backup made by Notability itself.
+
 ## Release
 
 - No F-Droid release until the OPPO Pencil features are in (M7 stage).

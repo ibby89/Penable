@@ -24,6 +24,7 @@ class NewItemDialog(
     private val activity: Activity,
     private val parent: Long,
     private val importPdf: () -> Unit,
+    private val importNote: () -> Unit,
     private val openNotes: () -> Unit,
     private val created: (Long, Boolean) -> Unit,
 ) : Dialog(activity, R.style.AppSheet) {
@@ -88,7 +89,8 @@ class NewItemDialog(
     private fun fill() {
         body.removeAllViews()
         (name.parent as? LinearLayout)?.removeView(name)
-        body.addView(row(listOf(
+        // Scrolls where the choices are wider than the screen.
+        val kinds = row(listOf(
             chip(R.string.notebook, !folder) { folder = false },
             chip(R.string.folder, folder) { folder = true },
             // Goes straight to the file picker.
@@ -100,7 +102,15 @@ class NewItemDialog(
                 dismiss()
                 openNotes()
             },
-        )))
+            chip(R.string.import_notability, false) {
+                dismiss()
+                importNote()
+            },
+        ))
+        body.addView(HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(kinds)
+        })
         body.addView(label(R.string.name))
         body.addView(name, -1, activity.dp(52))
         if (!folder) {

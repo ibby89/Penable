@@ -321,4 +321,26 @@
     <string name="double_tap_hint">عند فتح ملاحظة</string>
     <string name="tap_eraser">القلم والممحاة</string>
     <string name="tap_colour">اللون التالي</string>
+    <string name="import_notability">استيراد من Notability</string>
+    <string name="note_report">استيراد Notability</string>
+    <string name="open_notebook">فتح الدفتر</string>
+    <string name="note_counts">%1$s\nالصفحات: %2$d · خطوط الكتابة: %3$d · الأشكال: %4$d · الصور: %5$d · مربعات النص: %6$d\nلم يتغيّر ملف ‎.note الأصلي.</string>
+    <string name="import_status">%1$d من %2$d\n%3$s</string>
+    <string name="import_stopping">سيتوقف الاستيراد بعد هذه الملاحظة…</string>
+    <string name="import_stopped">توقّف الاستيراد. الملاحظات المستوردة باقية.</string>
+    <string name="import_done">الملاحظات المستوردة: %1$d · الصفحات: %2$d\nلم تتغيّر ملفاتك الأصلية.</string>
+    <string name="import_each">يعرض كل دفتر تقريره عند فتحه أول مرة.</string>
+    <string name="note_failed">تعذّر استيراد %1$s.</string>
+    <string name="note_changed">ما تغيّر أو لم يُستورد:</string>
+    <string name="lost_fonts">تظهر الخطوط بخط Sans، وقد يختلف التفاف الأسطر.</string>
+    <string name="lost_page_text">تحوّل النص المكتوب على الصفحة إلى مربعات نص. تحقّق من مواضعها.</string>
+    <string name="lost_audio">لم تُستورد التسجيلات الصوتية. احتفظ بالملف الأصلي.</string>
+    <string name="lost_pdf">تعذّرت قراءة ملف PDF الموجود داخل الملاحظة.</string>
+    <string name="lost_pdf_marks">لم يُستورد التظليل الموضوع على نص PDF نفسه.</string>
+    <string name="lost_shapes">لم تُستورد بعض الأشكال.</string>
+    <string name="lost_picture_drawing">لم يُستورد الرسم المرفق بصورة أو بمربع نص.</string>
+    <string name="lost_picture">تعذّرت قراءة بعض الصور.</string>
+    <string name="lost_paper">يظهر نمط الورق على أنه فارغ.</string>
+    <string name="lost_list_markers">تحوّلت بعض رموز القوائم أو أرقامها إلى مسافات بادئة فقط.</string>
+    <string name="lost_caption">لم تُستورد تعليقات الصور.</string>
 </resources>

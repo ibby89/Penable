@@ -23,6 +23,8 @@ enum class Paper {
     UK_RULED, UK_SQUARED,
     /** Japanese study notebook: ruled lines carrying guide dots, 7 mm or 6 mm apart. */
     JP_A, JP_B,
+    /** Notability's ruled, wide ruled and squared paper; only imported notes have them. */
+    NOTABILITY_RULED, NOTABILITY_WIDE, NOTABILITY_GRID,
 }
 
 /** Portrait page in PDF points. Stored by position: only ever add at the end. */
@@ -30,7 +32,11 @@ enum class PageSize(val width: Float, val height: Float) {
     A4(595f, 842f), A5(420f, 595f), LETTER(612f, 792f),
     /** The Japanese B5 (182 x 257 mm) and the UK exercise book (178 x 229 mm). */
     B5(516f, 729f), EXERCISE(504f, 648f),
+    /** The page Notability's exports use. Only imported notes have it, so it is not offered. */
+    NOTABILITY(612f, 803.25f),
 }
+
+val OFFERED_SIZES = PageSize.entries - PageSize.NOTABILITY
 
 /** A page of an imported PDF, shown instead of paper. [doc] names the stored file. */
 data class PdfRef(val doc: Long, val index: Int, val width: Float, val height: Float)
@@ -49,7 +55,7 @@ data class Page(
     /** The size for a blank page added beside this one. */
     val blankSize: PageSize
         get() = if (pdf == null) size
-        else PageSize.entries.minBy { abs(it.width - pdf.width) + abs(it.height - pdf.height) }
+        else OFFERED_SIZES.minBy { abs(it.width - pdf.width) + abs(it.height - pdf.height) }
 }
 
 /** A folder or a notebook. */
@@ -161,6 +167,16 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
             Page(nextId++, Paper.PLAIN, PageSize.A4, pdf = PdfRef(doc, i, w, h))
         }
         return add(Entry(nextId++, parent, name, false, clock(), 0, pages.toMutableList()))
+    }
+
+    /** An empty notebook for an imported note: each page's PDF, if any, and whether it is bookmarked. */
+    @Synchronized fun createImported(parent: Long, name: String, paper: Paper, pages: List<Pair<PdfRef?, Boolean>>): Entry {
+        val made = pages.map { (pdf, bookmarked) ->
+            val bookmark = if (bookmarked) "" else null
+            if (pdf == null) Page(nextId++, paper, PageSize.NOTABILITY, bookmark)
+            else Page(nextId++, Paper.PLAIN, PageSize.A4, bookmark, pdf)
+        }
+        return add(Entry(nextId++, parent, name, false, clock(), 0, made.toMutableList()))
     }
 
     /** [name] null removes the bookmark. */

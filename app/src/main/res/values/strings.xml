@@ -301,4 +301,26 @@
     <string name="double_tap_hint">While a note is open</string>
     <string name="tap_eraser">Pen and eraser</string>
     <string name="tap_colour">Next colour</string>
+    <string name="import_notability">Import from Notability</string>
+    <string name="note_report">Notability import</string>
+    <string name="open_notebook">Open notebook</string>
+    <string name="note_counts">%1$s\nPages: %2$d · Handwritten strokes: %3$d · Shapes: %4$d · Pictures: %5$d · Text boxes: %6$d\nYour .note file is not changed.</string>
+    <string name="import_status">%1$d of %2$d\n%3$s</string>
+    <string name="import_stopping">Stopping after this note…</string>
+    <string name="import_stopped">Stopped. Notes already imported are kept.</string>
+    <string name="import_done">Notes imported: %1$d · Pages: %2$d\nYour original files are not changed.</string>
+    <string name="import_each">Each notebook shows its own report when you first open it.</string>
+    <string name="note_failed">%1$s could not be imported.</string>
+    <string name="note_changed">Changed or not imported:</string>
+    <string name="lost_fonts">Fonts are shown in Sans, so lines may wrap differently.</string>
+    <string name="lost_page_text">Text typed on the page became text boxes. Check where they sit.</string>
+    <string name="lost_audio">Audio recordings are not imported. Keep the original file.</string>
+    <string name="lost_pdf">The PDF inside the note could not be read.</string>
+    <string name="lost_pdf_marks">Highlights made on the PDF’s own text are not imported.</string>
+    <string name="lost_shapes">Some shapes are not imported.</string>
+    <string name="lost_picture_drawing">Drawing attached to a picture or text box is not imported.</string>
+    <string name="lost_picture">Some pictures could not be read.</string>
+    <string name="lost_paper">The paper style is shown as plain.</string>
+    <string name="lost_list_markers">Some list bullets or numbers became indents only.</string>
+    <string name="lost_caption">Picture captions are not imported.</string>
 </resources>

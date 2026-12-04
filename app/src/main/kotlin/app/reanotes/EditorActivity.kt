@@ -125,6 +125,7 @@ class EditorActivity : Activity() {
         canvas.setPages(book.pages.toList(), if (book.pages.any { it.id == asked }) asked else book.lastPage)
         intent.getStringExtra(EXTRA_QUERY)?.let { query -> canvas.post { openSearch(query) } }
         getSharedPreferences("library", MODE_PRIVATE).edit().putLong("open", notebook).apply()
+        NotabilityImport.firstOpening(this, notebook)
     }
 
     /** A picture dragged in from another app. */

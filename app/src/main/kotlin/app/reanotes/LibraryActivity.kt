@@ -42,6 +42,7 @@ private const val SIDEBAR_FROM_DP = 840
 private const val PICK_PDF = 2
 private const val SAVE_SHARE = 20
 private const val PICK_NOTES = 21
+private const val PICK_NOTABILITY = 22
 
 private sealed class Row {
     class Heading(val label: Int) : Row()
@@ -121,6 +122,12 @@ class LibraryActivity : Activity() {
         Store.change({}) { show() }
     }
 
+    override fun onPostCreate(savedInstanceState: Bundle?) {
+        super.onPostCreate(savedInstanceState)
+        // An import still running, if this screen was rebuilt under it.
+        NotabilityImport.attach(this, { openNotebook(it, null) }) { show() }
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         build()
@@ -156,7 +163,7 @@ class LibraryActivity : Activity() {
             isClickable = true
             isFocusable = true
             setOnClickListener {
-                NewItemDialog(this@LibraryActivity, folder, ::pickPdf, ::pickNotes) { id, isFolder ->
+                NewItemDialog(this@LibraryActivity, folder, ::pickPdf, ::pickNote, ::pickNotes) { id, isFolder ->
                     if (isFolder) enter(id) else {
                         show()
                         openNotebook(id, null)
@@ -211,9 +218,25 @@ class LibraryActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode == SAVE_SHARE) sharing.save(data?.data.takeIf { resultCode == RESULT_OK })
         if (requestCode == PICK_NOTES && resultCode == RESULT_OK) data?.data?.let(::receiveNotes)
+        if (requestCode == PICK_NOTABILITY && resultCode == RESULT_OK && data != null) {
+            val many = data.clipData
+            val uris = if (many != null) List(many.itemCount) { many.getItemAt(it).uri } else listOfNotNull(data.data)
+            Toast.makeText(this, R.string.importing, Toast.LENGTH_SHORT).show()
+            NotabilityImport.run(this, uris, folder.coerceAtLeast(ROOT), { openNotebook(it, null) }) { show() }
+        }
         if (requestCode != PICK_PDF || resultCode != RESULT_OK || data == null) return
         val many = data.clipData
         import(if (many != null) List(many.itemCount) { many.getItemAt(it).uri } else listOfNotNull(data.data))
+    }
+
+    private fun pickNote() {
+        // No registered type: the file's contents decide whether it is a note.
+        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .setType("*/*")
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        @Suppress("DEPRECATION")
+        startActivityForResult(pick, PICK_NOTABILITY)
     }
 
     private fun pickNotes() {

@@ -579,7 +579,8 @@ class CanvasView(
         if (factor == 1f) {
             val unused = dy - (viewport.offsetY - before)
             pull = if (pull > 0 && dy > 0) maxOf(0f, pull - dy)
-            else if (mayPull && atEnd && unused < 0) pull - unused else pull
+            // A sideways or slanted drag is not asking for a page.
+            else if (mayPull && atEnd && unused < 0 && -dy > 2 * abs(dx)) pull - unused else pull
         }
         updateMatrices()
     }
@@ -1262,6 +1263,7 @@ class CanvasView(
     }
 
     private companion object {
-        const val PULL_DP = 96
+        /** About 3.5 cm of deliberate drag past the end. */
+        const val PULL_DP = 220
     }
 }

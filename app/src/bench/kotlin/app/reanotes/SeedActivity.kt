@@ -167,6 +167,31 @@ class SeedActivity : Activity() {
                 }
             }
         }
+        // `--es notability name` imports a file from the app's external files folder, as the picker would.
+        intent.getStringExtra("notability")?.let { name ->
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            Store.open(this)
+            val started = android.os.SystemClock.uptimeMillis()
+            val source = android.net.Uri.fromFile(java.io.File(getExternalFilesDir(null), name))
+            NotabilityImport.run(this, listOf(source), ROOT, {}) {
+                // The tree that came out, one line each, to compare with what went in.
+                fun path(id: Long): String = Store.library.get(id)?.let { path(it.parent) + "/" + it.name }.orEmpty()
+                java.io.File(getExternalFilesDir(null), "tree.txt").writeText(
+                    Store.library.all().joinToString("\n") { (if (it.isFolder) "D" else "N") + "\t" + path(it.id) + "\t" + it.pages.size },
+                )
+                android.util.Log.i("Probe", "$name done in ${android.os.SystemClock.uptimeMillis() - started} ms")
+            }
+            return
+        }
+        // `--es compare n` imports t1..tn from the external files folder one at a time,
+        // writes each as o1..on.pdf, and removes it again.
+        intent.getStringExtra("compare")?.let { range ->
+            Store.open(this)
+            val (first, last) = range.split("-").map { it.toInt() }
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            compare(first, last)
+            return
+        }
         // `--es import yes` runs the made picture through the real import, dialog and all.
         if (intent.hasExtra("import")) {
             Store.open(this)
@@ -178,6 +203,34 @@ class SeedActivity : Activity() {
             return
         }
         finish()
+    }
+
+    private fun compare(i: Int, last: Int) {
+        if (i > last) {
+            android.util.Log.i("Probe", "compare finished")
+            return finish()
+        }
+        val folder = getExternalFilesDir(null)
+        val before = Store.library.all().map { it.id }.toSet()
+        var moved = false
+        fun next() {
+            if (moved) return
+            moved = true
+            val made = Store.library.all().firstOrNull { it.id !in before }
+            val context = applicationContext
+            kotlin.concurrent.thread {
+                runCatching {
+                    val pages = made!!.pages.withIndex().map { it.index to it.value }
+                    Export(context) { _, _ -> }.flattened(pages, java.io.File(folder, "o$i.pdf"))
+                }.onSuccess { android.util.Log.i("Probe", "$i ok ${made!!.pages.size}") }
+                    .onFailure { android.util.Log.e("Probe", "$i failed $it") }
+                runOnUiThread {
+                    made?.let { Store.library.delete(it.id) }
+                    compare(i + 1, last)
+                }
+            }
+        }
+        NotabilityImport.run(this, listOf(android.net.Uri.fromFile(java.io.File(folder, "t$i"))), ROOT, {}) { next() }
     }
 
     /** Boxes in several scripts and directions, repeated to make [n]. */

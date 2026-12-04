@@ -60,6 +60,13 @@ class PaperDrawing {
             }
             Paper.JP_A -> study(canvas, w, h, 7 * MM)
             Paper.JP_B -> study(canvas, w, h, 6 * MM)
+            // Spacings measured from Notability's own PDF exports.
+            Paper.NOTABILITY_RULED -> rows(32.125f, h, 32.125f) { canvas.drawRect(0f, it, w, it + 0.8f, line) }
+            Paper.NOTABILITY_WIDE -> rows(72f, h, 72f) { canvas.drawRect(0f, it, w, it + 0.8f, line) }
+            Paper.NOTABILITY_GRID -> {
+                rows(16.1f, h, 32.125f) { canvas.drawRect(0f, it, w, it + 0.6f, line) }
+                rows(16.8f, w, 32.2f) { canvas.drawRect(it, 0f, it + 0.6f, h, line) }
+            }
         }
     }
 

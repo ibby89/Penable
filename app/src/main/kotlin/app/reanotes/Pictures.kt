@@ -58,7 +58,7 @@ object Pictures {
             }
         }
 
-    private fun store(source: File, type: String): String {
+    fun store(source: File, type: String): String {
         val digest = MessageDigest.getInstance("SHA-256")
         source.inputStream().use { input ->
             val buffer = ByteArray(65536)
