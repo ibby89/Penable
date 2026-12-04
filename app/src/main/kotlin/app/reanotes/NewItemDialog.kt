@@ -5,7 +5,7 @@ package app.reanotes
 
 import android.app.Activity
 import android.app.Dialog
-import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.Window
@@ -45,6 +45,8 @@ class NewItemDialog(
         name = EditText(context).apply {
             setSingleLine()
             hint = activity.getString(R.string.name)
+            background = activity.rounded(SURFACE, 14, LINE)
+            setPaddingRelative(activity.dp(16), 0, activity.dp(16), 0)
         }
         body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -52,7 +54,11 @@ class NewItemDialog(
         }
         setContentView(ScrollView(context).apply { addView(body) })
         window?.apply {
-            setBackgroundDrawable(ColorDrawable(0xFFFFFFFF.toInt()))
+            setBackgroundDrawable(GradientDrawable().apply {
+                setColor(SURFACE)
+                val r = activity.dp(28).toFloat()
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+            })
             setGravity(Gravity.BOTTOM)
             setLayout(-1, -2)
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
@@ -67,11 +73,10 @@ class NewItemDialog(
     private fun chip(value: Int, chosen: Boolean, pick: () -> Unit) = chip(activity.getString(value), chosen, pick)
 
     private fun chip(value: String, chosen: Boolean, pick: () -> Unit): TextView =
-        activity.text(value, 15f, if (chosen) ACCENT else INK).apply {
+        activity.text(value, 15f).apply {
             gravity = Gravity.CENTER
             setPadding(activity.dp(18), 0, activity.dp(18), 0)
-            background = activity.rounded(if (chosen) TINT else 0, 12, if (chosen) ACCENT else LINE)
-            isSelected = chosen
+            activity.chipLook(this, chosen)
             isClickable = true
             isFocusable = true
             setOnClickListener {
@@ -166,7 +171,7 @@ class NewItemDialog(
                 setPadding(activity.dp(20), 0, activity.dp(20), 0)
                 setOnClickListener { dismiss() }
             }, -2, activity.dp(48))
-            addView(activity.text(activity.getString(R.string.create), 16f, 0xFFFFFFFF.toInt(), true).apply {
+            addView(activity.text(activity.getString(R.string.create), 16f, ON_CREATE, true).apply {
                 gravity = Gravity.CENTER
                 setPadding(activity.dp(28), 0, activity.dp(28), 0)
                 background = activity.rounded(CREATE, 24)

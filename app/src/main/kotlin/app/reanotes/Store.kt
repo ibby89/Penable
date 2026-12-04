@@ -38,6 +38,9 @@ object Store {
         private set
 
     fun open(context: Context) {
+        // Every screen passes through here first. A change of theme rebuilds them.
+        val night = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+        dark = night == android.content.res.Configuration.UI_MODE_NIGHT_YES
         if (::library.isInitialized) return
         app = context.applicationContext
         Fonts.open(app)

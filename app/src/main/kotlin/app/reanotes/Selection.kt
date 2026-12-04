@@ -109,7 +109,7 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
 
     private val bar = LinearLayout(context).apply {
         setPadding(context.dp(8), context.dp(4), context.dp(8), context.dp(4))
-        background = context.rounded(Color.WHITE, 14, LINE)
+        background = context.rounded(SURFACE, 14, LINE)
         elevation = context.dp(6).toFloat()
         visibility = View.GONE
         isClickable = true
@@ -681,16 +681,16 @@ class Lasso(private val canvas: CanvasView, private val tool: ToolState) {
     private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.5f * density
-        color = ACCENT
+        color = ON_PAGE
         pathEffect = DashPathEffect(floatArrayOf(6 * density, 5 * density), 0f)
     }
     private val knob = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2 * density
-        color = ACCENT
+        color = ON_PAGE
     }
-    private val solid = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ACCENT }
+    private val solid = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ON_PAGE }
     private val path = Path()
 
     fun draw(c: Canvas) {

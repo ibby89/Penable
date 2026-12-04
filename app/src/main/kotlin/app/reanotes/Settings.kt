@@ -23,6 +23,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import app.reanotes.core.Font
 
 /**
@@ -127,7 +128,7 @@ class SettingsActivity : Activity() {
         setContentView(
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setBackgroundColor(0xFFFFFFFF.toInt())
+                setBackgroundColor(CHROME)
                 addView(bar, -1, dp(56))
                 addView(ScrollView(context).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
                 fitSystemBars(this@SettingsActivity)
@@ -136,17 +137,28 @@ class SettingsActivity : Activity() {
         fill()
     }
 
-    private fun group(title: Int) = list.addView(
-        text(getString(title), 13f, ACCENT, true).apply { setPadding(0, dp(20), 0, dp(4)) },
-    )
+    /** The card that rows are going into. */
+    private lateinit var card: LinearLayout
 
-    private fun row(title: Int, hint: Int, value: String, onTap: () -> Unit) {
+    private fun group(title: Int) {
+        list.addView(text(getString(title), 13f, MUTED, true).apply { setPadding(dp(20), dp(20), dp(20), dp(8)) })
+        card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(SURFACE, 18, LINE)
+            setPadding(dp(20), 0, dp(20), 0)
+        }
+        list.addView(card, -1, -2)
+    }
+
+    /** [on] draws a switch in place of the value. */
+    private fun row(title: Int, hint: Int, value: String, on: Boolean? = null, onTap: () -> Unit) {
         val words = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(text(getString(title), 16f))
             if (hint != 0) addView(text(getString(hint), 13f, MUTED))
         }
-        list.addView(
+        if (card.childCount > 0) card.addView(View(this).apply { setBackgroundColor(LINE) }, -1, 1)
+        card.addView(
             LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = dp(64)
@@ -155,11 +167,17 @@ class SettingsActivity : Activity() {
                 isFocusable = true
                 contentDescription = "${getString(title)}, $value"
                 addView(words, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(text(value, 15f, ACCENT).apply { setPadding(dp(12), 0, 0, 0) })
+                if (on == null) addView(text(value, 15f, MUTED).apply { setPadding(dp(12), 0, 0, 0) })
+                else addView(Switch(context).apply {
+                    isChecked = on
+                    // The whole row is the control.
+                    isClickable = false
+                    isFocusable = false
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                })
                 setOnClickListener { onTap() }
             },
         )
-        list.addView(View(this).apply { setBackgroundColor(LINE) }, -1, 1)
     }
 
     private fun choice(title: Int, hint: Int, names: List<String>, chosen: Int, pick: (Int) -> Unit) =
@@ -175,7 +193,7 @@ class SettingsActivity : Activity() {
         }
 
     private fun toggle(title: Int, hint: Int, on: Boolean, set: (Boolean) -> Unit) =
-        row(title, hint, getString(if (on) R.string.on else R.string.off)) {
+        row(title, hint, getString(if (on) R.string.on else R.string.off), on) {
             set(!on)
             fill()
         }

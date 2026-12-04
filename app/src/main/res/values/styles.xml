@@ -1,11 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:colorAccent">#232428</item>
-        <item name="android:colorControlActivated">#232428</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:colorControlActivated">@color/accent</item>
+        <item name="android:popupMenuStyle">@style/AppMenu</item>
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:statusBarColor">@color/ground</item>
+        <item name="android:navigationBarColor">@color/ground</item>
+        <item name="android:alertDialogTheme">@style/AppAlert</item>
     </style>
     <style name="AppSheet" parent="android:Theme.Material.Light.Dialog.NoActionBar">
-        <item name="android:colorAccent">#232428</item>
-        <item name="android:colorControlActivated">#232428</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:colorControlActivated">@color/accent</item>
+    </style>
+    <style name="AppMenu" parent="android:Widget.Material.Light.PopupMenu">
+        <item name="android:popupBackground">@drawable/popup_menu</item>
+    </style>
+    <style name="AppAlert" parent="android:Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:colorControlActivated">@color/accent</item>
+        <item name="android:windowBackground">@drawable/dialog</item>
     </style>
 </resources>

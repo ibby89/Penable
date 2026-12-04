@@ -26,15 +26,26 @@ import android.widget.ImageView
 import android.widget.TextView
 import app.reanotes.core.Paper
 
-/* Graphite and red pen: selection is graphite, red only creates, DANGER only deletes. */
-const val INK = 0xFF232428.toInt()
-const val CHROME = 0xFFF6F6F6.toInt()
-const val ACCENT = INK
-const val TINT = 0xFFE6E6EA.toInt()
-const val MUTED = 0xFF585A61.toInt()
-const val LINE = 0xFFDDDEE2.toInt()
-const val CREATE = 0xFFB23A28.toInt()
-const val DANGER = 0xFFA3261C.toInt()
+/* Graphite and red pen: selection is graphite, red only creates, DANGER only deletes.
+ * These follow the tablet's dark theme and are for the interface only: pages,
+ * ink and exports never use them. */
+var dark = false
+private fun pick(light: Long, night: Long) = (if (dark) night else light).toInt()
+
+val INK get() = pick(0xFF232428, 0xFFE9EAEC)
+/** The ground behind screens, and [SURFACE] for what sits on it. */
+val CHROME get() = pick(0xFFF6F6F6, 0xFF141416)
+val SURFACE get() = pick(0xFFFFFFFF, 0xFF1F2023)
+val ACCENT get() = INK
+val ON_ACCENT get() = SURFACE
+val TINT get() = pick(0xFFE6E6EA, 0xFF2E2F34)
+val MUTED get() = pick(0xFF585A61, 0xFFAAACB3)
+val LINE get() = pick(0xFFDDDEE2, 0xFF37383E)
+val CREATE get() = pick(0xFFB23A28, 0xFFFF9B87)
+val ON_CREATE get() = pick(0xFFFFFFFF, 0xFF2A0F0A)
+val DANGER get() = pick(0xFFA3261C, 0xFFFF8F84)
+/** Handles, outlines and bars drawn over a page or picture, which stay as they are in the dark. */
+const val ON_PAGE = 0xFF232428.toInt()
 
 const val EXTRA_NOTEBOOK = "notebook"
 const val EXTRA_PAGE = "page"
@@ -82,6 +93,13 @@ fun Context.rounded(color: Int, radiusDp: Int, border: Int? = null) = GradientDr
     if (border != null) setStroke(dp(1), border)
 }
 
+/** A choice among a few: solid graphite when chosen, outlined when not. */
+fun Context.chipLook(view: TextView, chosen: Boolean) {
+    view.background = if (chosen) rounded(ACCENT, 22) else rounded(SURFACE, 22, LINE)
+    view.setTextColor(if (chosen) ON_ACCENT else INK)
+    view.isSelected = chosen
+}
+
 fun Context.button(icon: Int, label: Int, onClick: (View) -> Unit) = ImageButton(this).apply {
     setImageResource(icon)
     contentDescription = getString(label)
@@ -100,6 +118,14 @@ fun swatch(context: Context, color: Int, name: String, chosen: Boolean, onPick: 
             paint.style = Paint.Style.FILL
             paint.color = color or 0xFF000000.toInt()
             canvas.drawCircle(x, y, context.dp(12).toFloat(), paint)
+            if (dark) {
+                // Black ink has to show against a dark bar.
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = context.dp(1).toFloat()
+                paint.color = MUTED
+                canvas.drawCircle(x, y, context.dp(12).toFloat(), paint)
+                paint.color = INK
+            }
             if (!isSelected) return
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = context.dp(2).toFloat()
@@ -156,7 +182,7 @@ fun View.fitSystemBars(activity: Activity) {
         insets
     }
     activity.window.decorView.systemUiVisibility =
-        View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        if (dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
 }
 
 /** Names, renames or removes a page's bookmark. [changed] gets null to remove it. */

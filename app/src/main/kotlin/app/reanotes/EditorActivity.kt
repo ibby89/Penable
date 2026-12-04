@@ -401,7 +401,7 @@ class EditorActivity : Activity() {
     }
 
     private fun buildScreen(): View {
-        title = text("", 17f).apply {
+        title = text("", 18f, bold = true).apply {
             maxLines = 1
             maxWidth = dp(200)
             ellipsize = TextUtils.TruncateAt.END
@@ -425,18 +425,18 @@ class EditorActivity : Activity() {
         }
         undo = button(R.drawable.ic_undo, R.string.undo) { step(false) }
         redo = button(R.drawable.ic_redo, R.string.redo) { step(true) }
+        bar.addView(undo, dp(48), dp(48))
+        bar.addView(redo, dp(48), dp(48))
         bar.addView(button(R.drawable.ic_search, R.string.search) { openSearch() }, dp(48), dp(48))
         bookmark = button(R.drawable.ic_bookmark, R.string.bookmark) { toggleBookmark() }
         bar.addView(bookmark, dp(48), dp(48))
-        bar.addView(undo, dp(48), dp(48))
-        bar.addView(redo, dp(48), dp(48))
         bar.addView(button(R.drawable.ic_pages, R.string.all_pages) { openPages() }, dp(48), dp(48))
         bar.addView(button(R.drawable.ic_more, R.string.more) { showMenu(it) }, dp(48), dp(48))
 
         tools = LinearLayout(this).apply { gravity = Gravity.CENTER }
 
         hud = TextView(this).apply {
-            setTextColor(Color.WHITE)
+            setTextColor(ON_ACCENT)
             textSize = 14f
             setPadding(dp(20), dp(12), dp(20), dp(12))
             background = rounded(INK, 28)
@@ -455,9 +455,14 @@ class EditorActivity : Activity() {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(CHROME)
-            titleArea = FrameLayout(context).apply { addView(bar, -1, -1) }
+            titleArea = FrameLayout(context).apply {
+                setBackgroundColor(SURFACE)
+                addView(bar, -1, -1)
+            }
             addView(titleArea, -1, dp(56))
+            tools.setBackgroundColor(SURFACE)
             addView(tools, -1, dp(60))
+            addView(View(context).apply { setBackgroundColor(LINE) }, -1, 1)
             addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
             fitSystemBars(this@EditorActivity)
         }
@@ -493,7 +498,7 @@ class EditorActivity : Activity() {
     private fun select(view: ImageButton, selected: Boolean) {
         view.isSelected = selected
         view.background = if (selected) rounded(ACCENT, 12) else null
-        view.imageTintList = ColorStateList.valueOf(if (selected) Color.WHITE else INK)
+        view.imageTintList = ColorStateList.valueOf(if (selected) ON_ACCENT else INK)
     }
 
     private fun swatch(color: Int, name: Int, onPick: () -> Unit) =
@@ -513,8 +518,8 @@ class EditorActivity : Activity() {
             Triple(Tool.ERASER, R.drawable.ic_eraser, R.string.eraser),
             Triple(Tool.LASSO, R.drawable.ic_lasso, R.string.lasso),
             Triple(Tool.SHAPE, R.drawable.ic_shapes, R.string.shapes),
-            Triple(Tool.HAND, R.drawable.ic_hand, R.string.hand),
             Triple(Tool.TEXT, R.drawable.ic_text, R.string.text_box),
+            Triple(Tool.HAND, R.drawable.ic_hand, R.string.hand),
         )) {
             val view = button(icon, label) { anchor ->
                 // Tapping the tool you are already using opens its options.
@@ -534,9 +539,12 @@ class EditorActivity : Activity() {
             }
             select(view, toolState.tool == tool)
             toolButtons[tool] = view
+            // The picture button sits between the text and hand tools.
+            if (tool == Tool.HAND) {
+                tools.addView(button(R.drawable.ic_image, R.string.insert_picture) { choosePicture(it) }, dp(44), dp(48))
+            }
             tools.addView(view, dp(44), dp(48))
         }
-        tools.addView(button(R.drawable.ic_image, R.string.insert_picture) { choosePicture(it) }, dp(44), dp(48))
         if (toolState.tool == Tool.HAND || toolState.tool == Tool.LASSO) return
         if (toolState.tool == Tool.TEXT) {
             tools.addView(separator())
@@ -558,6 +566,10 @@ class EditorActivity : Activity() {
         } else {
             for ((color, name) in toolState.colors.take(3)) {
                 tools.addView(swatch(color, name) { toolState.color = color; rebuildTools() }, dp(44), dp(44))
+            }
+            // The rest of the colours are in the tool's own panel.
+            if (resources.configuration.screenWidthDp >= 700 && toolState.tool != Tool.SHAPE) {
+                tools.addView(button(R.drawable.ic_plus, R.string.ink_colour) { showOptions(it) }, dp(40), dp(44))
             }
         }
         tools.addView(separator())
@@ -590,8 +602,7 @@ class EditorActivity : Activity() {
         minWidth = dp(72)
         minHeight = dp(44)
         setPadding(dp(12), 0, dp(12), 0)
-        background = if (chosen) rounded(TINT, 12, ACCENT) else rounded(Color.WHITE, 12, LINE)
-        isSelected = chosen
+        chipLook(this, chosen)
         isClickable = true
         isFocusable = true
         setOnClickListener { onTap() }
@@ -602,7 +613,7 @@ class EditorActivity : Activity() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(12))
-            background = rounded(Color.WHITE, 20, LINE)
+            background = rounded(SURFACE, 20, LINE)
         }
         fun fill() {
             panel.removeAllViews()
@@ -663,10 +674,7 @@ class EditorActivity : Activity() {
     private fun millimetres() = String.format(Locale.getDefault(), "%.1f", toolState.size * PT_TO_MM)
 
     private fun showOptions(anchor: View) {
-        val label = TextView(this).apply {
-            setTextColor(INK)
-            text = getString(R.string.thickness_value, millimetres())
-        }
+        val label = text(getString(R.string.thickness_value, millimetres()), 14f, MUTED)
         var preview: View? = null
         val slider = SeekBar(this).apply {
             max = toolState.sizes.lastIndex
@@ -684,36 +692,40 @@ class EditorActivity : Activity() {
                 override fun onStopTrackingTouch(bar: SeekBar) = rebuildTools()
             })
         }
-        val colors = LinearLayout(this)
-        toolState.colors.forEach { (color, name) ->
-            colors.addView(
-                swatch(color, name) {
-                    toolState.color = color
-                    popup?.dismiss()
-                    rebuildTools()
-                },
-                dp(44), dp(44),
-            )
+        val colors = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        for (four in toolState.colors.chunked(4)) {
+            val line = LinearLayout(this)
+            for ((color, name) in four) {
+                line.addView(
+                    swatch(color, name) {
+                        toolState.color = color
+                        popup?.dismiss()
+                        rebuildTools()
+                    },
+                    LinearLayout.LayoutParams(0, dp(48), 1f),
+                )
+            }
+            repeat(4 - four.size) { line.addView(View(this), LinearLayout.LayoutParams(0, dp(48), 1f)) }
+            colors.addView(line, -1, -2)
         }
-        val line = LinePreview(this, toolState)
-        preview = line
+        val preview2 = LinePreview(this, toolState)
+        preview = preview2
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(16), dp(20), dp(16))
-            background = rounded(Color.WHITE, 20).apply { setStroke(dp(1), LINE) }
-            addView(
-                TextView(context).apply {
-                    setText(if (toolState.tool == Tool.HIGHLIGHTER) R.string.highlighter else R.string.pen)
-                    textSize = 16f
-                    typeface = face(true)
-                    setTextColor(INK)
-                },
-            )
-            addView(line, -1, dp(56))
+            setPadding(dp(20), dp(8), dp(20), dp(16))
+            background = rounded(SURFACE, 20, LINE)
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(
+                    text(getString(if (toolState.tool == Tool.HIGHLIGHTER) R.string.highlighter else R.string.pen), 17f, bold = true),
+                    LinearLayout.LayoutParams(0, -2, 1f),
+                )
+                addView(button(R.drawable.ic_close, R.string.done) { popup?.dismiss() }, dp(40), dp(48))
+            })
+            addView(colors)
             addView(label)
             addView(slider, -1, dp(48))
-            addView(TextView(context).apply { setText(R.string.ink_colour); setTextColor(INK) })
-            addView(colors)
+            addView(preview2, -1, dp(56))
         }
         popup = PopupWindow(panel, dp(312), -2, true).apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -884,6 +896,8 @@ private class LinePreview(context: android.content.Context, private val tool: To
     override fun onDraw(canvas: android.graphics.Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
+        // Shown on paper, whatever the theme.
+        if (dark) canvas.drawColor(android.graphics.Color.WHITE)
         paint.color = tool.color
         // A page point is about 1.23 dp with the page fitted to this tablet.
         paint.strokeWidth = tool.size * 1.23f * resources.displayMetrics.density

@@ -215,7 +215,7 @@ class CanvasView(
     }
 
     init {
-        setBackgroundColor(Color.rgb(0xE4, 0xE7, 0xEA))
+        setBackgroundColor(if (dark) 0xFF0E0E10.toInt() else 0xFFEDEDEF.toInt())
         addView(page)
         addView(wet)
         addView(nib, LayoutParams(0, 0))

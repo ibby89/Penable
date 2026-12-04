@@ -139,7 +139,7 @@ class FormatBar(private val activity: Activity, private val editor: () -> TextEd
     private fun mark(view: View, on: Boolean) {
         view.isSelected = on
         view.background = if (on) activity.rounded(ACCENT, 12) else null
-        val tint = if (on) 0xFFFFFFFF.toInt() else INK
+        val tint = if (on) ON_ACCENT else INK
         if (view is ImageButton) view.imageTintList = ColorStateList.valueOf(tint)
         if (view is TextView) view.setTextColor(tint)
     }
@@ -176,7 +176,7 @@ class FormatBar(private val activity: Activity, private val editor: () -> TextEd
     }
 
     private fun popup(anchor: View, content: LinearLayout) = PopupWindow(content, -2, -2, true).also {
-        content.background = activity.rounded(0xFFFFFFFF.toInt(), 14, LINE)
+        content.background = activity.rounded(SURFACE, 14, LINE)
         content.setPadding(activity.dp(8), activity.dp(8), activity.dp(8), activity.dp(8))
         it.setBackgroundDrawable(ColorDrawable(0))
         it.elevation = activity.dp(8).toFloat()
@@ -236,7 +236,7 @@ class StyleSheet(
         }
         setContentView(ScrollView(context).apply { addView(body) })
         window?.apply {
-            setBackgroundDrawable(ColorDrawable(0xFFFFFFFF.toInt()))
+            setBackgroundDrawable(ColorDrawable(SURFACE))
             setGravity(Gravity.BOTTOM)
             setLayout(-1, -2)
             // The box stays easy to see while its look changes.

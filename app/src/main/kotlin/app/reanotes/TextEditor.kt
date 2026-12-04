@@ -195,7 +195,7 @@ class TextEditor(context: Context, box: TextBox) : EditText(context) {
         background = GradientDrawable().apply {
             setColor(box.background)
             cornerRadius = 4 * UNITS
-            setStroke((UNITS * 1.2f).toInt(), ACCENT)
+            setStroke((UNITS * 1.2f).toInt(), ON_PAGE)
         }
     }
 

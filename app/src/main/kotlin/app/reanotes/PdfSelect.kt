@@ -56,7 +56,7 @@ class PdfSelect(private val canvas: CanvasView) {
 
     private val bar = LinearLayout(context).apply {
         setPadding(context.dp(8), context.dp(4), context.dp(8), context.dp(4))
-        background = context.rounded(Color.WHITE, 14, LINE)
+        background = context.rounded(SURFACE, 14, LINE)
         elevation = context.dp(6).toFloat()
         visibility = View.GONE
         isClickable = true
@@ -227,7 +227,7 @@ class PdfSelect(private val canvas: CanvasView) {
     }
 
     private val wash = Paint().apply { color = 0x553B82F6 }
-    private val knob = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ACCENT }
+    private val knob = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ON_PAGE }
 
     fun draw(c: Canvas) {
         val s = selected ?: return

@@ -76,10 +76,11 @@ class SearchActivity : Activity() {
         }
         val bar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), 0, dp(12), 0)
-            setBackgroundColor(CHROME)
+            setPadding(dp(4), dp(10), dp(12), dp(6))
             addView(button(R.drawable.ic_back, R.string.back) { finish() }, dp(48), dp(48))
-            addView(field, LinearLayout.LayoutParams(0, -2, 1f))
+            field.background = rounded(SURFACE, 26, LINE)
+            field.setPaddingRelative(dp(18), 0, dp(18), 0)
+            addView(field, LinearLayout.LayoutParams(0, dp(52), 1f))
             addView(button(R.drawable.ic_close, R.string.clear) { field.text.clear() }, dp(48), dp(48))
         }
         chips = LinearLayout(this).apply { setPadding(dp(16), dp(8), dp(16), dp(8)) }
@@ -88,12 +89,16 @@ class SearchActivity : Activity() {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         val list = ListView(this)
+        list.divider = android.graphics.drawable.ColorDrawable(0)
+        list.dividerHeight = dp(8)
+        list.setPadding(dp(20), 0, dp(20), dp(20))
+        list.clipToPadding = false
         list.adapter = adapter
         list.setOnItemClickListener { _, _, position, _ -> open(rows[position]) }
         setContentView(
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setBackgroundColor(0xFFFFFFFF.toInt())
+                setBackgroundColor(CHROME)
                 addView(bar, -1, -2)
                 addView(android.widget.HorizontalScrollView(context).apply { addView(chips) }, -1, -2)
                 addView(status, -1, -2)
@@ -126,12 +131,11 @@ class SearchActivity : Activity() {
         for (choice in Scope.entries) {
             val chosen = choice == scope
             chips.addView(
-                text(getString(choice.label), 15f, if (chosen) ACCENT else INK).apply {
+                text(getString(choice.label), 15f).apply {
                     gravity = Gravity.CENTER
                     minHeight = dp(44)
                     setPadding(dp(16), 0, dp(16), 0)
-                    background = rounded(if (chosen) TINT else 0, 12, if (chosen) ACCENT else LINE)
-                    isSelected = chosen
+                    chipLook(this, chosen)
                     isClickable = true
                     isFocusable = true
                     setOnClickListener {
@@ -161,6 +165,7 @@ class SearchActivity : Activity() {
 
     private fun marked(line: String, range: IntRange) = SpannableString(line).apply {
         setSpan(BackgroundColorSpan(0xFFCDE8A6.toInt()), range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(android.text.style.ForegroundColorSpan(ON_PAGE), range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
     private fun look(query: String, wanted: Scope, mine: Int) {
@@ -231,12 +236,13 @@ class SearchActivity : Activity() {
 
     private fun view(hit: Hit): View = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(20), dp(12), dp(20), dp(12))
+        setPadding(dp(16), dp(12), dp(16), dp(12))
         minimumHeight = dp(72)
+        background = rounded(SURFACE, 16, LINE)
         val page = hit.page
         if (page != null) {
             val picture = TopCropImage(context).apply {
-                background = rounded(0xFFFFFFFF.toInt(), 6, LINE)
+                background = rounded(android.graphics.Color.WHITE, 6, LINE)
                 setPadding(1, 1, 1, 1)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }

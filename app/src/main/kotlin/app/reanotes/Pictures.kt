@@ -201,7 +201,7 @@ fun cropPicture(context: Context, picture: Picture, done: (Picture) -> Unit) {
     }
     dialog.setContentView(LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setBackgroundColor(INK)
+        setBackgroundColor(ON_PAGE)
         addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
         addView(LinearLayout(context).apply {
             gravity = Gravity.END

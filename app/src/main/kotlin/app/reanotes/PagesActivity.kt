@@ -74,7 +74,7 @@ class PagesActivity : Activity() {
         }
         actions = HorizontalScrollView(this).apply {
             isFillViewport = true
-            setBackgroundColor(CHROME)
+            setBackgroundColor(SURFACE)
             addView(
                 LinearLayout(context).apply {
                     gravity = Gravity.CENTER
@@ -106,7 +106,7 @@ class PagesActivity : Activity() {
         setContentView(
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setBackgroundColor(0xFFFFFFFF.toInt())
+                setBackgroundColor(CHROME)
                 addView(bar, -1, dp(56))
                 addView(tabs, -1, dp(52))
                 addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -146,8 +146,7 @@ class PagesActivity : Activity() {
     private fun showBar() {
         val picking = selected.isNotEmpty()
         bar.removeAllViews()
-        bar.setBackgroundColor(if (picking) TINT else 0)
-        bar.addView(
+                bar.addView(
             if (picking) button(R.drawable.ic_close, R.string.cancel) { clear() }
             else button(R.drawable.ic_back, R.string.back) { finish() },
             dp(48), dp(48),
@@ -196,11 +195,10 @@ class PagesActivity : Activity() {
         )
         for ((value, label) in shown) {
             tabs.addView(
-                text(getString(label), 15f, if (tab == value) ACCENT else INK).apply {
+                text(getString(label), 15f).apply {
                     gravity = Gravity.CENTER
                     setPadding(dp(16), 0, dp(16), 0)
-                    if (tab == value) background = rounded(TINT, 12)
-                    isSelected = tab == value
+                    chipLook(this, tab == value)
                     isClickable = true
                     isFocusable = true
                     setOnClickListener {
@@ -209,7 +207,7 @@ class PagesActivity : Activity() {
                         clear()
                     }
                 },
-                -2, -1,
+                LinearLayout.LayoutParams(-2, -1).apply { marginEnd = dp(8) },
             )
         }
     }
@@ -278,7 +276,7 @@ class PagesActivity : Activity() {
                 setPadding(dp(24), dp(8), dp(12), dp(8))
                 val image = ImageView(context).apply {
                     scaleType = ImageView.ScaleType.FIT_CENTER
-                    background = rounded(0xFFFFFFFF.toInt(), 4, LINE)
+                    background = rounded(android.graphics.Color.WHITE, 4, LINE)
                 }
                 Thumbs.into(image, page, dp(48))
                 addView(image, dp(48), dp(64))
@@ -379,7 +377,7 @@ class PagesActivity : Activity() {
                 cell.addView(
                     text(getString(R.string.add_page), 15f, CREATE).apply {
                         gravity = Gravity.CENTER
-                        background = rounded(0, 6, LINE)
+                        background = rounded(0, 12, LINE)
                     },
                     width, height,
                 )
@@ -391,7 +389,7 @@ class PagesActivity : Activity() {
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 setPadding(dp(3), dp(3), dp(3), dp(3))
                 background = rounded(
-                    0xFFFFFFFF.toInt(), 6, if (page.id == current) ACCENT else LINE,
+                    android.graphics.Color.WHITE, 12, if (page.id == current) ACCENT else LINE,
                 ).apply { if (page.id in selected) setStroke(dp(3), ACCENT) }
             }
             Thumbs.into(image, page, width)
@@ -402,7 +400,7 @@ class PagesActivity : Activity() {
                         addView(
                             ImageView(context).apply {
                                 setImageResource(R.drawable.ic_bookmark_filled)
-                                imageTintList = ColorStateList.valueOf(ACCENT)
+                                imageTintList = ColorStateList.valueOf(CREATE)
                             },
                             FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP or Gravity.END)
                                 .apply { marginEnd = dp(8) },
@@ -411,7 +409,7 @@ class PagesActivity : Activity() {
                 },
                 width, height,
             )
-            cell.addView(text((position + 1).toString(), 13f))
+            cell.addView(text((position + 1).toString(), 13f).apply { gravity = Gravity.CENTER }, width, -2)
             cell.contentDescription = getString(R.string.page_number, position + 1)
             cell.isSelected = page.id in selected
             cell.setOnClickListener { if (selected.isEmpty()) open(page.id) else toggle(page.id) }

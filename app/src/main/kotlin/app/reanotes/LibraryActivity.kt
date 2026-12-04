@@ -170,7 +170,7 @@ class LibraryActivity : Activity() {
             setPadding(dp(16), dp(4), dp(16), dp(96))
         }
         list.adapter = adapter
-        add = text(getString(R.string.new_item), 16f, 0xFFFFFFFF.toInt(), true).apply {
+        add = text(getString(R.string.new_item), 16f, ON_CREATE, true).apply {
             gravity = Gravity.CENTER
             setPadding(dp(24), 0, dp(24), 0)
             background = rounded(CREATE, 30)
@@ -257,7 +257,7 @@ class LibraryActivity : Activity() {
     private fun searchBar() = text(getString(R.string.search_all), 15f, MUTED).apply {
         gravity = Gravity.CENTER_VERTICAL
         setPaddingRelative(dp(18), 0, dp(18), 0)
-        background = rounded(0xFFFFFFFF.toInt(), 26, LINE)
+        background = rounded(SURFACE, 26, LINE)
         setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0)
         compoundDrawableTintList = ColorStateList.valueOf(MUTED)
         compoundDrawablePadding = dp(12)
@@ -515,7 +515,7 @@ class LibraryActivity : Activity() {
             view.isSelected = grid == isGrid
             if (grid == isGrid) {
                 view.background = rounded(ACCENT, 12)
-                view.imageTintList = ColorStateList.valueOf(0xFFFFFFFF.toInt())
+                view.imageTintList = ColorStateList.valueOf(ON_ACCENT)
             }
         }
         if (sidebar != null) return
@@ -661,7 +661,7 @@ class LibraryActivity : Activity() {
         isClickable = true
         isFocusable = true
         setOnClickListener { openNotebook(mark.entry.id, it, mark.page.id) }
-        val picture = TopCropImage(context).apply { background = rounded(0xFFFFFFFF.toInt(), 6, LINE) }
+        val picture = TopCropImage(context).apply { background = rounded(android.graphics.Color.WHITE, 6, LINE) }
         Thumbs.into(picture, mark.page, dp(48))
         addView(picture, dp(48), dp(62))
         addView(LinearLayout(context).apply {
@@ -716,7 +716,7 @@ class LibraryActivity : Activity() {
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = dp(72)
         setPadding(dp(16), 0, dp(12), 0)
-        background = if (entry.id in selected) rounded(TINT, 14, ACCENT) else rounded(0xFFFFFFFF.toInt(), 14, LINE)
+        background = if (entry.id in selected) rounded(TINT, 14, ACCENT) else rounded(SURFACE, 14, LINE)
         addView(ImageView(context).apply {
             setImageResource(R.drawable.ic_folder)
             imageTintList = ColorStateList.valueOf(MUTED)
@@ -731,7 +731,7 @@ class LibraryActivity : Activity() {
     }
 
     private fun cover(entry: Entry, width: Int) = FrameLayout(this).apply {
-        background = rounded(0xFFFFFFFF.toInt(), 14, LINE)
+        background = rounded(SURFACE, 14, LINE)
         clipToOutline = true
         setPadding(dp(1), dp(1), dp(1), dp(1))
         val page = TopCropImage(context)

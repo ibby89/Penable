@@ -233,7 +233,7 @@ class TextTool(private val canvas: CanvasView) {
             0, 0, if (rtl && width == null) (x - w).coerceAtLeast(0f) else left, top, w, "",
             font = Font.entries.getOrElse(settings.font.takeIf { it >= 0 } ?: prefs.getInt("font", 0)) { Font.SANS },
             size = size,
-            color = prefs.getInt("color", INK),
+            color = prefs.getInt("color", ON_PAGE),
             background = prefs.getInt("background", 0),
             rtl = rtl,
         )
@@ -302,7 +302,7 @@ class TextTool(private val canvas: CanvasView) {
 
     private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = ACCENT
+        color = ON_PAGE
         strokeWidth = 1.5f * density
         pathEffect = DashPathEffect(floatArrayOf(6 * density, 4 * density), 0f)
     }
