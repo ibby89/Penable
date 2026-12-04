@@ -24,8 +24,18 @@ Selected objects: corners scale, the round handle turns (it settles at level and
 upright), and a typed box's side handles change its width. A turned box is shown level
 while it is typed in.
 
-Palm protection: while the pencil is near, finger drags are ignored; finger taps and
-double taps still work.
+## Palm rejection
+
+A hand resting to write must never move, zoom or select. Agreed 2026-12-04, from
+recordings of real note taking:
+
+- While the pencil is near, finger drags are ignored.
+- For 3 seconds after writing, finger taps and pinches are ignored. One finger still
+  scrolls once dragged about 45 dp up or down.
+- When the pencil arrives, whatever a touch did in the second before is undone, except
+  a clear scroll like the one above.
+- Three or more contacts are a hand until all of them lift.
+- The navigation bar is hidden while a note is open.
 
 With the Text tool, one finger tap on empty page starts a new box, so double tap does
 not zoom there.

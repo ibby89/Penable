@@ -3,6 +3,8 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 package app.reanotes
 
+import kotlin.math.abs
+import app.reanotes.core.PalmGuard
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
@@ -45,6 +47,8 @@ import java.util.TreeMap
 import kotlin.math.hypot
 
 private const val FAR = 1_000_000
+/** How far a finger must drag to scroll soon after writing. */
+private const val SCROLL_DP = 45
 private const val GAP = 12f // between pages, in points
 
 /** A page in the column. [items] is null until its ink has been loaded. */
@@ -109,6 +113,18 @@ class CanvasView(
     private var eraseY = 0f
     private var penNear = false
     private var palmLock = false
+    // Palm rejection by timing and number of contacts.
+    private class Before(val scale: Float, val x: Float, val y: Float, val selected: Boolean, val typing: Boolean)
+    private val guard = PalmGuard<Before>()
+    private var before: Before? = null
+    /** The finger gesture began soon after writing. */
+    private var doubtful = false
+    /** Three or more contacts: a hand, until all of them lift. */
+    private var palm = false
+    private var contacts = 0
+    /** A doubtful gesture has been dragged far enough to scroll. */
+    private var unlocked = false
+    private var dragged = false
     private var fingers = 0
     private var focusX = 0f
     private var focusY = 0f
@@ -570,6 +586,10 @@ class CanvasView(
 
     override fun onInterceptHoverEvent(event: MotionEvent): Boolean {
         if (event.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) {
+            if (isPencil(event.getToolType(0))) {
+                if (!penNear && event.actionMasked != MotionEvent.ACTION_HOVER_EXIT) penArrived(event.eventTime)
+                guard.pen(event.eventTime)
+            }
             penNear = event.actionMasked != MotionEvent.ACTION_HOVER_EXIT
             showNib(event)
         }
@@ -616,6 +636,16 @@ class CanvasView(
             mayPull = atEnd && !text.active
             textPointer = false
             val finger = event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER
+            palm = false
+            contacts = 1
+            unlocked = false
+            dragged = false
+            doubtful = finger && guard.quiet(event.eventTime)
+            before = null
+            if (finger) {
+                before = Before(viewport.scale, viewport.offsetX, viewport.offsetY, lasso.active, text.editor != null)
+                    .also { guard.began(event.eventTime, it) }
+            }
             // A finger on the selection drags it instead of the page, unless the pencil is near.
             // A touch that stops a coasting page does only that.
             val stopped = halt()
@@ -624,9 +654,10 @@ class CanvasView(
             tapX = event.x
             tapY = event.y
         }
+        trackHand(event)
         // Fed every touch, so that a second tap on what the first selected still counts.
-        val tapped = doubleTap.feed(event)
-        val single = fingerTapped(event)
+        val tapped = doubleTap.feed(event) && !doubtful && !palm
+        val single = fingerTapped(event) && !doubtful && !palm
         if (fingerOnLasso) {
             // A second finger means the page was meant after all.
             if (action == MotionEvent.ACTION_POINTER_DOWN) {
@@ -635,6 +666,7 @@ class CanvasView(
             } else {
                 lasso.touch(event, 0)
                 if (tapped) fingerDoubleTap(event.x, event.y) else if (single) fingerTap(event.x, event.y)
+                finished(event, single || tapped)
                 return true
             }
         }
@@ -662,10 +694,70 @@ class CanvasView(
         if (penPointer == -1) {
             if (tapped) fingerDoubleTap(event.x, event.y) else if (single) fingerTap(event.x, event.y)
         }
-        if (penPointer == -1 && !penNear && !palmLock) moveFingers(event) else fingers = 0
+        if (penPointer == -1 && !penNear && !palmLock && !palm) moveFingers(event) else fingers = 0
+        finished(event, single || tapped)
         if (action == MotionEvent.ACTION_CANCEL) pull = 0f
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) released()
         return true
+    }
+
+    private fun isPencil(type: Int) = type == MotionEvent.TOOL_TYPE_STYLUS || type == MotionEvent.TOOL_TYPE_ERASER
+
+    /** Notes the pencil, counts contacts and sees how far a lone finger has gone. */
+    private fun trackHand(event: MotionEvent) {
+        val action = event.actionMasked
+        for (i in 0 until event.pointerCount) {
+            if (!isPencil(event.getToolType(i))) continue
+            if (action == MotionEvent.ACTION_DOWN ||
+                (action == MotionEvent.ACTION_POINTER_DOWN && i == event.actionIndex)
+            ) penArrived(event.eventTime)
+            guard.pen(event.eventTime)
+        }
+        if (before == null) return
+        contacts = maxOf(contacts, event.pointerCount)
+        if (contacts >= 3 && !palm) {
+            // Whatever the first two did was the hand arriving.
+            palm = true
+            before?.let(::putBack)
+            if (fingerOnLasso) lasso.up(cancelled = true)
+            fingerOnLasso = false
+        }
+        val dy = abs(event.y - tapY)
+        if (contacts == 1 && dy > SCROLL_DP * density && dy > abs(event.x - tapX)) dragged = true
+    }
+
+    private fun penArrived(now: Long) {
+        val back = guard.penArrived(now) ?: return
+        before = null
+        putBack(back)
+    }
+
+    private fun putBack(old: Before) {
+        halt()
+        val moved = old.scale != viewport.scale || old.x != viewport.offsetX || old.y != viewport.offsetY
+        if (moved) viewport.restore(old.scale, old.x, old.y)
+        if (!old.selected && lasso.active) lasso.clear()
+        if (!old.typing && text.editor != null) text.finish()
+        pull = 0f
+        if (moved) {
+            Log.i("Palm", "undone")
+            updateMatrices()
+        }
+    }
+
+    /** The end of a finger gesture. What it did while writing is noted, for tuning: no content. */
+    private fun finished(event: MotionEvent, tapped: Boolean) {
+        val action = event.actionMasked
+        if (action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL) return
+        val old = before ?: return
+        before = null
+        guard.ended(event.eventTime, dragged && !palm && action == MotionEvent.ACTION_UP)
+        val since = guard.sincePen(event.downTime)
+        if (since > 10_000) return
+        val zoomed = old.scale != viewport.scale
+        val moved = old.x != viewport.offsetX || old.y != viewport.offsetY
+        val did = if (zoomed) "zoom" else if (moved) "scroll" else if (tapped) "tap" else return
+        Log.i("Palm", "$did sincePen=$since contacts=$contacts")
     }
 
     /** True when [event] is the lift of a short, still, single finger. */
@@ -745,7 +837,7 @@ class CanvasView(
         }
         val finger = event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER
         // A palm resting beside the pencil selects nothing.
-        if (finger && (penNear || palmLock)) return false
+        if (finger && (penNear || palmLock || doubtful || palm)) return false
         val action = event.actionMasked
         if (action == MotionEvent.ACTION_DOWN) {
             pressed = false
@@ -1007,6 +1099,17 @@ class CanvasView(
             travelled = false
         }
         velocity?.addMovement(event)
+        // Soon after writing only a lone finger moves the page, once clearly dragged up or down.
+        if (doubtful && !unlocked) {
+            unlocked = dragged && contacts == 1 && action == MotionEvent.ACTION_MOVE
+            // Starting from here, so that the page does not jump.
+            fingers = 0
+            if (!unlocked) return
+        }
+        if (doubtful && contacts > 1) {
+            fingers = 0
+            return
+        }
         // Only a single finger that actually moved the page throws it.
         if (action == MotionEvent.ACTION_UP && travelled && fingers == 1) fling()
         // After a pinch, the finger left behind must not throw it.

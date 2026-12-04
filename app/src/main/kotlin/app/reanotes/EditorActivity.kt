@@ -3,6 +3,8 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 package app.reanotes
 
+import android.view.WindowInsetsController
+import android.view.WindowInsets
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.widget.EditText
@@ -65,6 +67,19 @@ class EditorActivity : Activity() {
     private val toolButtons = mutableMapOf<Tool, ImageButton>()
     private var popup: PopupWindow? = null
     private val hideHud = Runnable { hud.visibility = View.GONE }
+
+    /**
+     * The navigation bar is put away while a note is open, so that a hand brushing
+     * the bottom edge brings it back before it can leave the app.
+     */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus || Build.VERSION.SDK_INT < 30) return
+        window.insetsController?.run {
+            systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsets.Type.navigationBars())
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

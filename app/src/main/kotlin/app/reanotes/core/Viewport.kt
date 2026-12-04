@@ -78,6 +78,14 @@ class Viewport(pageWidth: Float, pageHeight: Float, private val margin: Float = 
         clamp()
     }
 
+    /** Goes back to an earlier zoom and position. */
+    fun restore(oldScale: Float, x: Float, y: Float) {
+        scale = oldScale
+        offsetX = x
+        offsetY = y
+        clamp()
+    }
+
     /** Zooms by [factor] keeping the page point under (focusX, focusY) still, then pans. */
     fun transform(focusX: Float, focusY: Float, factor: Float, panX: Float, panY: Float) {
         val next = (scale * factor).coerceIn(fit * MIN_ZOOM, fit * MAX_ZOOM)
