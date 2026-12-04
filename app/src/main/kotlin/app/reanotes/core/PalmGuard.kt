@@ -47,7 +47,7 @@ class PalmGuard<V> {
     }
 
     companion object {
-        const val QUIET_MS = 3000L
+        const val QUIET_MS = 1000L
         const val UNDO_MS = 1000L
     }
 }

@@ -12,11 +12,11 @@ import org.junit.Test
 class PalmGuardTest {
     private val guard = PalmGuard<String>()
 
-    @Test fun quietForThreeSecondsAfterThePencil() {
+    @Test fun quietForASecondAfterThePencil() {
         assertFalse(guard.quiet(10))
         guard.pen(10_000)
-        assertTrue(guard.quiet(12_999))
-        assertFalse(guard.quiet(13_000))
+        assertTrue(guard.quiet(10_999))
+        assertFalse(guard.quiet(11_000))
     }
 
     @Test fun touchesJustBeforeThePencilAreUndoneTogether() {

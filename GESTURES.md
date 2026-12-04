@@ -30,7 +30,7 @@ A hand resting to write must never move, zoom or select. Agreed 2026-12-04, from
 recordings of real note taking:
 
 - While the pencil is near, finger drags are ignored.
-- For 3 seconds after writing, finger taps and pinches are ignored. One finger still
+- For 1 second after writing, finger taps and pinches are ignored. One finger still
   scrolls once dragged about 45 dp up or down.
 - When the pencil arrives, whatever a touch did in the second before is undone, except
   a clear scroll like the one above.
