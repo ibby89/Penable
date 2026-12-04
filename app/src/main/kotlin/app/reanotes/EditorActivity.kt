@@ -230,7 +230,7 @@ class EditorActivity : Activity() {
 
     private fun showStyle() {
         val box = canvas.text.styleTarget() ?: return
-        StyleSheet(this, box, canvas.text.editor == null) { canvas.text.restyle(it) }.show()
+        StyleSheet(this, box, canvas.text.editor == null, canvas.text::pickSize) { canvas.text.restyle(it) }.show()
     }
 
     @SuppressLint("GestureBackNavigation") // Back handles Android 13 and later.

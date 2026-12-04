@@ -69,14 +69,20 @@ fun StrokeData.recoloured(color: Int, id: Long) = StrokeData(id, tool, color, si
 /** [height] is the box's height as laid out, needed to turn it about its middle. */
 fun TextBox.transformed(m: Affine, id: Long, order: Long = this.order, height: Float = 0f): TextBox {
     val s = m.scale
-    if (m.angle == 0f) return copy(id = id, order = order, x = m.x(x, y), y = m.y(x, y), width = width * s, size = size * s)
+    // Words with sizes of their own grow with the box.
+    val spans = if (s == 1f) spans else spans.map {
+        if (it.mark == Mark.SIZE) it.copy(value = Math.round(it.value * s)) else it
+    }
+    if (m.angle == 0f) {
+        return copy(id = id, order = order, x = m.x(x, y), y = m.y(x, y), width = width * s, size = size * s, spans = spans)
+    }
     val cx = x + width / 2
     val cy = y + height / 2
     var turned = (angle + m.angle) % (2 * Math.PI).toFloat()
     if (kotlin.math.abs(turned) < 0.001f) turned = 0f
     return copy(
         id = id, order = order, x = m.x(cx, cy) - width * s / 2, y = m.y(cx, cy) - height * s / 2,
-        width = width * s, size = size * s, angle = turned,
+        width = width * s, size = size * s, spans = spans, angle = turned,
     )
 }
 

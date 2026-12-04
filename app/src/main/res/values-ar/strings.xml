@@ -152,6 +152,8 @@
     <string name="no_bookmarks">لا توجد إشارات مرجعية بعد. استخدم زر الإشارة أثناء قراءة الصفحة.</string>
     <string name="save">حفظ</string>
     <string name="remove">إزالة</string>
+    <string name="indent">زيادة المسافة البادئة</string>
+    <string name="outdent">إنقاص المسافة البادئة</string>
     <string name="import_pdf">استيراد PDF</string>
     <string name="importing">جارٍ الاستيراد…</string>
     <string name="import_failed">تعذّر فتح هذا الملف بصيغة PDF.</string>

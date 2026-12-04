@@ -17,9 +17,17 @@ enum class Align { START, CENTER, END }
 
 enum class ListKind { NONE, BULLET, NUMBER, CHECK, CHECKED }
 
-enum class Mark { BOLD, ITALIC, UNDERLINE, COLOR }
+/** Stored by position: only ever add at the end. */
+enum class Mark {
+    BOLD, ITALIC, UNDERLINE, COLOR, SIZE;
 
-/** [mark] applies to characters [start] until [end]. [value] is only used by colour. */
+    val valued get() = this == COLOR || this == SIZE
+}
+
+/** [mark] applies to characters [start] until [end]. [value] is a colour, or a size in [SIZE_STEPS]ths of a point. */
+const val SIZE_STEPS = 100
+const val MAX_INDENT = 8
+
 data class Span(val start: Int, val end: Int, val mark: Mark, val value: Int = 0)
 
 /**
@@ -48,6 +56,8 @@ data class TextBox(
     val picture: Picture? = null,
     /** Clockwise turn in radians about the box's middle. */
     val angle: Float = 0f,
+    /** How far in each paragraph sits; missing entries are not indented. */
+    val indents: List<Int> = emptyList(),
 )
 
 val textOrder: Comparator<TextBox> = compareBy({ it.order }, { it.id })
@@ -87,19 +97,32 @@ fun fitted(lists: List<ListKind>, text: CharSequence) =
  * took out [removed] line breaks and put in [added]. New paragraphs continue the
  * list they were split from, unticked.
  */
-fun editLists(lists: List<ListKind>, at: Int, removed: Int, added: Int): List<ListKind> {
-    val out = lists.toMutableList()
-    while (out.size <= at + removed) out += ListKind.NONE
+fun editLists(lists: List<ListKind>, at: Int, removed: Int, added: Int) =
+    editParagraphs(lists, ListKind.NONE, at, removed, added) { if (it == ListKind.CHECKED) ListKind.CHECK else it }
+
+fun editIndents(indents: List<Int>, at: Int, removed: Int, added: Int) =
+    editParagraphs(indents, 0, at, removed, added) { it }
+
+private fun <T> editParagraphs(of: List<T>, blank: T, at: Int, removed: Int, added: Int, next: (T) -> T): List<T> {
+    val out = of.toMutableList()
+    while (out.size <= at + removed) out += blank
     repeat(removed) { out.removeAt(at + 1) }
-    val next = if (out[at] == ListKind.CHECKED) ListKind.CHECK else out[at]
-    repeat(added) { out.add(at + 1, next) }
+    val new = next(out[at])
+    repeat(added) { out.add(at + 1, new) }
     return out
 }
 
 /** The number to show beside paragraph [index] of a numbered list. */
-fun listNumber(lists: List<ListKind>, index: Int): Int {
+fun listNumber(lists: List<ListKind>, index: Int, indents: List<Int> = emptyList()): Int {
+    val level = indents.getOrElse(index) { 0 }
     var n = 1
-    while (index - n >= 0 && lists.getOrNull(index - n) == ListKind.NUMBER) n++
+    for (i in index - 1 downTo 0) {
+        val other = indents.getOrElse(i) { 0 }
+        // Sub-points do not break the count of the list around them.
+        if (other > level) continue
+        if (other < level || lists.getOrNull(i) != ListKind.NUMBER) break
+        n++
+    }
     return n
 }
 
@@ -159,20 +182,26 @@ fun encodeText(box: TextBox): ByteArray {
             writeVar(s.start.toLong())
             writeVar((s.end - s.start).toLong())
             writeByte(s.mark.ordinal)
-            if (s.mark == Mark.COLOR) writeInt(s.value)
+            if (s.mark.valued) writeInt(s.value)
         }
         val lists = box.lists.dropLastWhile { it == ListKind.NONE }
         writeVar(lists.size.toLong())
         lists.forEach { writeByte(it.ordinal) }
-        // Only pictures and turned boxes carry more, so others are stored exactly as before.
-        if (box.picture == null && box.angle != 0f) writeUTF("")
+        // Only pictures, turned and indented boxes carry more, so others are stored exactly as before.
+        val indents = box.indents.dropLastWhile { it == 0 }
+        val angled = box.angle != 0f || indents.isNotEmpty()
+        if (box.picture == null && angled) writeUTF("")
         box.picture?.let {
             writeUTF(it.file)
             writeFloat(it.aspect)
             writeByte(it.turn)
             for (v in floatArrayOf(it.left, it.top, it.right, it.bottom)) writeShort(Math.round(v * 65535))
         }
-        if (box.angle != 0f) writeFloat(box.angle)
+        if (angled) writeFloat(box.angle)
+        if (indents.isNotEmpty()) {
+            writeVar(indents.size.toLong())
+            indents.forEach { writeByte(it) }
+        }
     }
     val raw = plain.toByteArray()
     val packed = deflate(raw)
@@ -195,7 +224,7 @@ fun decodeText(id: Long, order: Long, bytes: ByteArray): TextBox {
         val end = start + d.readVar().toInt()
         val mark = Mark.entries[d.readByte().toInt()]
         if (start < 0 || end > text.length || end < start) throw IOException("bad span")
-        Span(start, end, mark, if (mark == Mark.COLOR) d.readInt() else 0)
+        Span(start, end, mark, if (mark.valued) d.readInt() else 0)
     }
     val lists = List(d.count()) { ListKind.entries[d.readByte().toInt()] }
     val name = if (d.available() == 0) "" else d.readUTF()
@@ -208,7 +237,8 @@ fun decodeText(id: Long, order: Long, bytes: ByteArray): TextBox {
         Picture(name, aspect, turn, crop[0], crop[1], crop[2], crop[3])
     }
     val angle = if (d.available() >= 4) d.readFloat() else 0f
-    return TextBox(id, order, x, y, width, text, spans, lists, font, size, color, background, align, rtl, picture, angle)
+    val indents = if (d.available() == 0) emptyList() else List(d.count()) { d.readUnsignedByte().coerceAtMost(MAX_INDENT) }
+    return TextBox(id, order, x, y, width, text, spans, lists, font, size, color, background, align, rtl, picture, angle, indents)
 }
 
 /** A length or count, which can never exceed what is left to read. */

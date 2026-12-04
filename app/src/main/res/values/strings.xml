@@ -140,6 +140,8 @@
     <string name="no_bookmarks">No bookmarks yet. Use the bookmark button while reading a page.</string>
     <string name="save">Save</string>
     <string name="remove">Remove</string>
+    <string name="indent">Indent</string>
+    <string name="outdent">Outdent</string>
     <string name="import_pdf">Import PDF</string>
     <string name="importing">Importing…</string>
     <string name="import_failed">This file could not be opened as a PDF.</string>

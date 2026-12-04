@@ -28,6 +28,7 @@ import app.reanotes.core.RLM
 import app.reanotes.core.TextBox
 import app.reanotes.core.forcedDirection
 import app.reanotes.core.withDirection
+import kotlin.math.roundToInt
 
 private val SIZES = floatArrayOf(10f, 12f, 14f, 18f, 24f, 32f, 48f)
 
@@ -115,6 +116,8 @@ class FormatBar(private val activity: Activity, private val editor: () -> TextEd
             put(colour, 44)
             put(align, 44)
             lists.forEach { put(it.second, 44) }
+            put(icon(R.drawable.ic_outdent, R.string.outdent) { editor()?.indent(-1) }, 44)
+            put(icon(R.drawable.ic_indent, R.string.indent) { editor()?.indent(1) }, 44)
             put(direction)
             put(icon(R.drawable.ic_more, R.string.style) { more() }, 44)
         }
@@ -144,7 +147,7 @@ class FormatBar(private val activity: Activity, private val editor: () -> TextEd
     fun show(state: TextState) {
         val box = state.box
         font.text = activity.getString(FONTS.first { it.first == box.font }.second) + " ▾"
-        size.text = box.size.toInt().toString()
+        size.text = state.size?.roundToInt()?.toString() ?: "–"
         mark(bold, state.bold)
         mark(italic, state.italic)
         mark(underline, state.underline)
@@ -166,9 +169,10 @@ class FormatBar(private val activity: Activity, private val editor: () -> TextEd
     }
 
     private fun step(by: Int) {
-        val e = editor() ?: return
-        val at = SIZES.indices.minBy { kotlin.math.abs(SIZES[it] - e.box.size) }
-        e.restyle(e.box.copy(size = SIZES[(at + by).coerceIn(SIZES.indices)]))
+        editor()?.resize { size ->
+            val at = SIZES.indices.minBy { kotlin.math.abs(SIZES[it] - size) }
+            SIZES[(at + by).coerceIn(SIZES.indices)]
+        }
     }
 
     private fun popup(anchor: View, content: LinearLayout) = PopupWindow(content, -2, -2, true).also {
@@ -218,6 +222,7 @@ class StyleSheet(
     private val activity: Activity,
     private var box: TextBox,
     private val wholeText: Boolean,
+    private val pickSize: (Float) -> Unit,
     private val apply: (TextBox) -> Unit,
 ) : Dialog(activity, R.style.AppSheet) {
     private lateinit var body: LinearLayout
@@ -267,7 +272,12 @@ class StyleSheet(
                 .apply { typeface = Fonts.face(value) }
         })
         row(R.string.size, SIZES.map { value ->
-            activity.chip(value.toInt().toString(), box.size == value) { change(box.copy(size = value)) }
+            activity.chip(value.toInt().toString(), box.size == value) {
+                // While typing this sizes the selection, and the box itself stays as it was.
+                pickSize(value)
+                if (wholeText) box = box.copy(size = value)
+                build()
+            }
         })
         row(R.string.text_colour, colours(TEXT_COLOURS, box.color) { change(box.copy(color = it)) })
         row(R.string.box_background, colours(BACKGROUNDS, box.background) { change(box.copy(background = it)) })

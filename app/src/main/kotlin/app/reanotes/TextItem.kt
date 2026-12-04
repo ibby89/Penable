@@ -12,6 +12,8 @@ import android.graphics.Rect
 import android.graphics.Matrix
 import android.graphics.Bitmap
 import app.reanotes.core.Picture
+import app.reanotes.core.SIZE_STEPS
+import kotlin.math.roundToInt
 import android.graphics.Typeface
 import android.graphics.fonts.Font as FontFile
 import android.graphics.fonts.FontFamily
@@ -23,10 +25,12 @@ import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
+import android.text.style.AbsoluteSizeSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.LeadingMarginSpan
 import android.text.style.StyleSpan
 import android.text.style.UnderlineSpan
+import android.text.style.UpdateLayout
 import app.reanotes.core.Align
 import app.reanotes.core.Font
 import app.reanotes.core.ListKind
@@ -98,11 +102,15 @@ class ItalicSpan : StyleSpan(Typeface.ITALIC)
 class UnderSpan : UnderlineSpan()
 class ColorSpan(color: Int) : ForegroundColorSpan(color)
 
+/** A size for some words, [value] as a [Span] stores it. */
+class SizeSpan(val value: Int) : AbsoluteSizeSpan((value * UNITS / SIZE_STEPS).roundToInt())
+
 fun spanFor(mark: Mark, value: Int): Any = when (mark) {
     Mark.BOLD -> BoldSpan()
     Mark.ITALIC -> ItalicSpan()
     Mark.UNDERLINE -> UnderSpan()
     Mark.COLOR -> ColorSpan(value)
+    Mark.SIZE -> SizeSpan(value)
 }
 
 /** Our own character styles on [text]; anything else (the keyboard's, say) is ignored. */
@@ -114,13 +122,14 @@ fun marksIn(text: Spanned): List<Span> = text.getSpans(0, text.length, Any::clas
         is ItalicSpan -> Span(start, end, Mark.ITALIC)
         is UnderSpan -> Span(start, end, Mark.UNDERLINE)
         is ColorSpan -> Span(start, end, Mark.COLOR, it.foregroundColor)
+        is SizeSpan -> Span(start, end, Mark.SIZE, it.value)
         else -> null
     }
 }
 
 fun applyMarks(text: Spannable, spans: List<Span>) {
     text.getSpans(0, text.length, Any::class.java)
-        .filter { it is BoldSpan || it is ItalicSpan || it is UnderSpan || it is ColorSpan }
+        .filter { it is BoldSpan || it is ItalicSpan || it is UnderSpan || it is ColorSpan || it is SizeSpan }
         .forEach { text.removeSpan(it) }
     for (s in spans) {
         // Typing at the end of a styled word carries the style on.
@@ -132,7 +141,8 @@ fun applyMarks(text: Spannable, spans: List<Span>) {
  * The bullet, number or tick box beside a paragraph. The layout gives the side:
  * [dir] is -1 for a right-to-left paragraph, so lists mirror in any language.
  */
-class ListSpan(private val kind: ListKind, private val number: Int, private val size: Float) : LeadingMarginSpan {
+class ListSpan(private val kind: ListKind, private val number: Int, private val size: Float) :
+    LeadingMarginSpan, UpdateLayout {
     val indent = (size * 1.6f).toInt()
 
     override fun getLeadingMargin(first: Boolean) = indent
@@ -170,17 +180,32 @@ class ListSpan(private val kind: ListKind, private val number: Int, private val 
     }
 }
 
-/** Puts one list span on each listed paragraph. [size] is the text size in layout units. */
-fun applyLists(text: Spannable, lists: List<ListKind>, size: Float) {
-    text.getSpans(0, text.length, ListSpan::class.java).forEach { text.removeSpan(it) }
+/** How far one indent level moves a paragraph, in layout units. */
+fun indentStep(box: TextBox) = (box.size * UNITS * 1.6f).toInt()
+
+// UpdateLayout makes the live editor re-flow when a margin comes or goes.
+private class IndentSpan(margin: Int) : LeadingMarginSpan.Standard(margin), UpdateLayout
+
+/** Puts the indent and list spans on each paragraph. [box] gives the base size. */
+fun applyLists(text: Spannable, lists: List<ListKind>, indents: List<Int>, box: TextBox) {
+    text.getSpans(0, text.length, LeadingMarginSpan::class.java)
+        .filter { it is ListSpan || it is IndentSpan }
+        .forEach { text.removeSpan(it) }
     val kinds = fitted(lists, text)
     var start = 0
     for ((i, kind) in kinds.withIndex()) {
         val newline = text.indexOf('\n', start)
         val end = if (newline < 0) text.length else newline + 1
         // Android would give an empty last line's span to the line above instead.
-        if (kind != ListKind.NONE && start < end) {
-            text.setSpan(ListSpan(kind, listNumber(kinds, i), size), start, end, Spanned.SPAN_INCLUSIVE_EXCLUSIVE)
+        if (start < end) {
+            // The indent goes on first, so the bullet is drawn inside it.
+            val level = indents.getOrElse(i) { 0 }
+            if (level > 0) text.setSpan(IndentSpan(level * indentStep(box)), start, end, Spanned.SPAN_INCLUSIVE_EXCLUSIVE)
+            if (kind != ListKind.NONE) {
+                val own = text.getSpans(start, start + 1, SizeSpan::class.java).lastOrNull()
+                    ?.let { it.value.toFloat() / SIZE_STEPS } ?: box.size
+                text.setSpan(ListSpan(kind, listNumber(kinds, i, indents), own * UNITS), start, end, Spanned.SPAN_INCLUSIVE_EXCLUSIVE)
+            }
         }
         start = end
     }
@@ -188,7 +213,7 @@ fun applyLists(text: Spannable, lists: List<ListKind>, size: Float) {
 
 fun styled(box: TextBox) = SpannableStringBuilder(box.text).also {
     applyMarks(it, box.spans)
-    applyLists(it, box.lists, box.size * UNITS)
+    applyLists(it, box.lists, box.indents, box)
 }
 
 fun textPaint(box: TextBox) = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
@@ -273,8 +298,10 @@ class TextItem(val box: TextBox, pixels: Bitmap? = null) {
         val kind = box.lists.getOrNull(paragraph)
         if (kind != ListKind.CHECK && kind != ListKind.CHECKED) return null
         val margin = box.size * UNITS * 1.6f
+        val indent = box.indents.getOrElse(paragraph) { 0 } * indentStep(box)
         val right = layout.getParagraphDirection(line) < 0
-        val hit = if (right) u > innerWidth(box) - margin else u < margin
+        val across = if (right) innerWidth(box) - u else u
+        val hit = across >= indent && across < indent + margin
         return if (hit) paragraph else null
     }
 

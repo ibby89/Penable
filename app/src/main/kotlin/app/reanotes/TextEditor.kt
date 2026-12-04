@@ -21,11 +21,16 @@ import android.widget.EditText
 import app.reanotes.core.Align
 import app.reanotes.core.LRM
 import app.reanotes.core.ListKind
+import app.reanotes.core.MAX_INDENT
 import app.reanotes.core.Mark
+import app.reanotes.core.SIZE_STEPS
 import app.reanotes.core.RLM
 import app.reanotes.core.Span
 import app.reanotes.core.TextBox
 import app.reanotes.core.covered
+import app.reanotes.core.editIndents
+import app.reanotes.core.paragraphs
+import kotlin.math.roundToInt
 import app.reanotes.core.editLists
 import app.reanotes.core.fitted
 import app.reanotes.core.mark
@@ -42,6 +47,8 @@ private const val ZERO_WIDTH = '\u200B'
 /** How the text at the cursor looks, for the formatting bar. */
 data class TextState(
     val box: TextBox,
+    /** The size at the cursor or of the selection; null when the selection has several. */
+    val size: Float?,
     val bold: Boolean,
     val italic: Boolean,
     val underline: Boolean,
@@ -60,10 +67,12 @@ class TextEditor(context: Context, box: TextBox) : EditText(context) {
     var box = box
         private set
     private var lists = fitted(box.lists, box.text)
+    private var indents = box.indents
     private var changing = false
     private var removedBreaks = 0
     /** Styles switched on or off at the cursor, for what is typed next. */
     private val pending = HashMap<Mark, Boolean>()
+    private var pendingSize: Float? = null
     private var pendingAt = -1
 
     var onState: () -> Unit = {}
@@ -136,7 +145,7 @@ class TextEditor(context: Context, box: TextBox) : EditText(context) {
             s.setSpan(Filler(), end, end + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             if (before) setSelection(end)
         }
-        applyLists(s, lists, box.size * UNITS)
+        applyLists(s, lists, indents, box)
     }
 
     private fun edited(s: CharSequence, start: Int, before: Int, count: Int) {
@@ -144,14 +153,16 @@ class TextEditor(context: Context, box: TextBox) : EditText(context) {
         if (removedBreaks > 0 || added > 0) {
             val at = s.subSequence(0, start).count { it == '\n' }
             lists = editLists(lists, at, removedBreaks, added)
+            indents = editIndents(indents, at, removedBreaks, added)
         }
         newBreakAt = if (before == 0 && count == 1 && s[start] == '\n') start else -1
-        if (count > before && pending.isNotEmpty() && start == pendingAt) {
+        if (count > before && (pending.isNotEmpty() || pendingSize != null) && start == pendingAt) {
             val text = text ?: return
             var spans = marksIn(text)
             for ((m, on) in pending) spans = mark(spans, start, start + count, m, on)
+            pendingSize?.let { spans = sized(spans, start, start + count, it) }
             applyMarks(text, merged(spans))
-            pending.clear()
+            forget()
         }
     }
 
@@ -165,6 +176,7 @@ class TextEditor(context: Context, box: TextBox) : EditText(context) {
         if (lists.getOrElse(paragraph) { ListKind.NONE } == ListKind.NONE) return
         s.delete(at, at + 1)
         lists = editLists(lists, paragraph, 1, 0).toMutableList().also { it[paragraph] = ListKind.NONE }
+        indents = editIndents(indents, paragraph, 1, 0)
     }
 
     /** Takes the box's font, size, colours and alignment. */
@@ -187,15 +199,80 @@ class TextEditor(context: Context, box: TextBox) : EditText(context) {
         }
     }
 
-    /** Whole-box changes: font, size, colour, background, alignment. */
+    /** Whole-box changes: font, colour, background, alignment. Sizes go through [resize]. */
     fun restyle(changed: TextBox) {
         val recoloured = changed.color != box.color
-        box = changed
+        box = changed.copy(size = box.size)
         look()
         val text = text ?: return
         changing = true
         if (recoloured) applyMarks(text, marksIn(text).filter { it.mark != Mark.COLOR })
-        applyLists(text, lists, box.size * UNITS)
+        applyLists(text, lists, indents, box)
+        changing = false
+        onState()
+        post { onCaret() }
+    }
+
+    private fun forget() {
+        pending.clear()
+        pendingSize = null
+    }
+
+    private fun sized(spans: List<Span>, from: Int, to: Int, size: Float) =
+        mark(spans, from, to, Mark.SIZE, size != box.size, (size * SIZE_STEPS).roundToInt())
+
+    private fun sizeAt(spans: List<Span>, at: Int) =
+        spans.lastOrNull { it.mark == Mark.SIZE && at >= it.start && at < it.end }
+            ?.let { it.value.toFloat() / SIZE_STEPS } ?: box.size
+
+    /** The cursor takes after the character before it. */
+    private fun cursorSize(spans: List<Span>, at: Int) = pendingSize ?: sizeAt(spans, (at - 1).coerceAtLeast(0))
+
+    /**
+     * [change] turns each present size into the new one. It applies to the
+     * selection, or to what is typed next; an empty box takes it whole.
+     */
+    fun resize(change: (Float) -> Float) {
+        val text = text ?: return
+        val from = minOf(selectionStart, selectionEnd).coerceAtLeast(0)
+        val to = maxOf(selectionStart, selectionEnd).coerceAtLeast(0)
+        val spans = merged(marksIn(text))
+        changing = true
+        if (text.isEmpty() || fillerAt(text) == 0 && text.length == 1) {
+            box = box.copy(size = change(box.size))
+            look()
+        } else if (from == to) {
+            if (pendingAt != from) forget()
+            pendingAt = from
+            pendingSize = change(cursorSize(spans, from))
+        } else {
+            var next = spans
+            // One run of equal size at a time, so differences are kept.
+            var start = from
+            while (start < to) {
+                val size = sizeAt(spans, start)
+                var end = start + 1
+                while (end < to && sizeAt(spans, end) == size) end++
+                next = sized(next, start, end, change(size))
+                start = end
+            }
+            applyMarks(text, merged(next))
+        }
+        applyLists(text, lists, indents, box)
+        changing = false
+        onState()
+        post { onCaret() }
+    }
+
+    /** Moves the selected paragraphs in (1) or out (-1). */
+    fun indent(by: Int) {
+        val text = text ?: return
+        val range = paragraphRange()
+        val all = MutableList(maxOf(indents.size, range.last + 1)) { indents.getOrElse(it) { 0 } }
+        range.forEach { all[it] = (all[it] + by).coerceIn(0, MAX_INDENT) }
+        indents = all
+        changing = true
+        fill(text)
         changing = false
         onState()
         post { onCaret() }
@@ -210,6 +287,7 @@ class TextEditor(context: Context, box: TextBox) : EditText(context) {
             text = text.toString(),
             spans = merged(marksIn(text)),
             lists = fitted(lists, text).dropLastWhile { it == ListKind.NONE },
+            indents = indents.take(paragraphs(text)).dropLastWhile { it == 0 },
         )
     }
 
@@ -229,8 +307,10 @@ class TextEditor(context: Context, box: TextBox) : EditText(context) {
         val paragraph = paragraphRange().first
         val start = paragraphStart(paragraph)
         val forced = text?.getOrNull(start)?.takeIf { it == LRM || it == RLM }
+        val size = if (from < to) (from until to).map { sizeAt(spans, it) }.distinct().singleOrNull()
+        else cursorSize(spans, from)
         return TextState(
-            box, has(Mark.BOLD), has(Mark.ITALIC), has(Mark.UNDERLINE),
+            box, size, has(Mark.BOLD), has(Mark.ITALIC), has(Mark.UNDERLINE),
             lists.getOrElse(paragraph) { ListKind.NONE }, forced,
         )
     }
@@ -242,6 +322,7 @@ class TextEditor(context: Context, box: TextBox) : EditText(context) {
         val to = maxOf(selectionStart, selectionEnd)
         val now = state().let { if (m == Mark.BOLD) it.bold else if (m == Mark.ITALIC) it.italic else it.underline }
         if (from == to) {
+            if (pendingAt != from) forget()
             pendingAt = from
             pending[m] = !now
         } else {
@@ -317,7 +398,7 @@ class TextEditor(context: Context, box: TextBox) : EditText(context) {
         // The cursor stays before the filler, never after it.
         val filler = text?.let { fillerAt(it) } ?: -1
         if (filler >= 0 && selStart == selEnd && selStart == filler + 1) return setSelection(filler)
-        if (selStart != pendingAt) pending.clear()
+        if (selStart != pendingAt) forget()
         onState()
         post { onCaret() }
     }

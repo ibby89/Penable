@@ -4,3 +4,4 @@ local.properties
 *.keystore
 *.jks
 .DS_Store
+notability/

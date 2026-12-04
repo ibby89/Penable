@@ -197,11 +197,25 @@ class TextTool(private val canvas: CanvasView) {
             return
         }
         val old = selected() ?: return
-        // A whole-box colour replaces colours given to single words.
-        val spans = if (change.color != old.color) {
-            change.spans.filter { it.mark != app.reanotes.core.Mark.COLOR }
-        } else change.spans
+        // A whole-box colour or size replaces those given to single words.
+        val spans = change.spans.filterNot {
+            it.mark == app.reanotes.core.Mark.COLOR && change.color != old.color ||
+                it.mark == app.reanotes.core.Mark.SIZE && change.size != old.size
+        }
         restyleSelected(change.copy(spans = spans))
+    }
+
+    /** The Style sheet's size row. */
+    fun pickSize(size: Float) {
+        prefs.edit().putFloat("size", size).apply()
+        val e = editor
+        if (e != null) {
+            e.resize { size }
+            layout()
+            return
+        }
+        val old = selected() ?: return
+        restyleSelected(old.copy(size = size, spans = old.spans.filter { it.mark != app.reanotes.core.Mark.SIZE }))
     }
 
     // Editing.

@@ -77,4 +77,18 @@ class TextBoxTest {
         assertEquals(listOf(Span(0, 10, Mark.BOLD)), spans)
         assertTrue(covered(spans, 2, 8, Mark.BOLD))
     }
+
+    @Test fun sizesAndIndentsSurviveEncodingAndScaling() {
+        val sized = box.copy(spans = listOf(Span(0, 4, Mark.SIZE, 2400)), indents = listOf(0, 2, 0))
+        val back = decodeText(7, 3, encodeText(sized))
+        assertEquals(sized.copy(indents = listOf(0, 2)), back)
+        assertEquals(4800, sized.transformed(Affine.scale(2f, 0f, 0f), 8).spans[0].value)
+    }
+
+    @Test fun subPointsDoNotRestartNumbering() {
+        val lists = List(4) { ListKind.NUMBER }
+        val indents = listOf(0, 1, 1, 0)
+        assertEquals(listOf(1, 1, 2, 2), List(4) { listNumber(lists, it, indents) })
+        assertEquals(listOf(0, 1, 1, 1, 0), editIndents(indents, 1, 0, 1))
+    }
 }
