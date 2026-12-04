@@ -10,7 +10,7 @@ Agreed 2026-12-03. Check every new option against this before adding it.
 
 Current placement:
 
-- **Global:** pencil swipe action (stroke size by default; colour, tool or off),
+- **Global:** writing hand (for palm rejection), pencil swipe action (stroke size by default; colour, tool or off),
   pressure sensitivity, hover preview, draw and hold for shapes, scribble to erase,
   paper for new notebooks, font and size for new text boxes (each can follow the last
   used), what to do with large files and pictures,

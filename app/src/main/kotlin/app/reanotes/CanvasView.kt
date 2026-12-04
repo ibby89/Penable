@@ -49,6 +49,8 @@ import kotlin.math.hypot
 private const val FAR = 1_000_000
 /** How far a finger must drag to scroll soon after writing. */
 private const val SCROLL_DP = 45
+/** How far above the pencil's tip the writing hand's area begins. */
+private const val HAND_ABOVE_DP = 70
 /** How much two fingers must spread or close, and for how long, to be surely a pinch. */
 private const val PINCH_DP = 45
 private const val PINCH_MS = 150L
@@ -132,6 +134,10 @@ class CanvasView(
     private var pinched = false
     private var pinchFrom = 0f
     private var doubleTapped = false
+    /** The finger gesture began where the writing hand rests: no taps, and a real drag to scroll. */
+    private var underHand = false
+    /** A second finger has been down, so the one left behind must not throw the page. */
+    private var noFling = false
     /** Where the pencil was last, for the temporary touch log. */
     private var penX = 0f
     private var penY = 0f
@@ -655,6 +661,9 @@ class CanvasView(
             pinched = false
             doubleTapped = false
             doubtful = finger && guard.quiet(event.eventTime)
+            underHand = finger && guard.underHand(
+                event.eventTime, event.x - penX, event.y - penY, HAND_ABOVE_DP * density, settings.leftHanded,
+            )
             before = null
             if (finger) {
                 before = Before(viewport.scale, viewport.offsetX, viewport.offsetY, lasso.active, text.editor != null)
@@ -670,8 +679,8 @@ class CanvasView(
         }
         trackHand(event)
         // Fed every touch, so that a second tap on what the first selected still counts.
-        val tapped = doubleTap.feed(event) && !doubtful && !palm
-        val single = fingerTapped(event) && !doubtful && !palm
+        val tapped = doubleTap.feed(event) && !doubtful && !underHand && !palm
+        val single = fingerTapped(event) && !doubtful && !underHand && !palm
         if (tapped) doubleTapped = true
         if (fingerOnLasso) {
             // A second finger means the page was meant after all.
@@ -779,7 +788,7 @@ class CanvasView(
                     "type=${event.getToolType(i)} x=$x y=$y size=${event.getSize(i)} " +
                     "major=${event.getTouchMajor(i).toInt()} fromPen=${x - penX.toInt()},${y - penY.toInt()} " +
                     "sincePen=${guard.sincePen(event.eventTime)} near=$penNear n=${event.pointerCount} " +
-                    "action=$action flags=${event.flags}",
+                    "action=$action flags=${event.flags} hand=$underHand view=${width}x$height",
             )
         }
     }
@@ -901,7 +910,7 @@ class CanvasView(
         }
         val finger = event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER
         // A palm resting beside the pencil selects nothing.
-        if (finger && (penNear || palmLock || doubtful || palm)) return false
+        if (finger && (penNear || palmLock || doubtful || underHand || palm)) return false
         val action = event.actionMasked
         if (action == MotionEvent.ACTION_DOWN) {
             pressed = false
@@ -1161,10 +1170,11 @@ class CanvasView(
         if (action == MotionEvent.ACTION_DOWN) {
             velocity = (velocity ?: VelocityTracker.obtain()).also { it.clear() }
             travelled = false
+            noFling = false
         }
         velocity?.addMovement(event)
         // Soon after writing only a lone finger moves the page, once clearly dragged up or down.
-        if (doubtful && !unlocked) {
+        if ((doubtful || underHand && contacts == 1) && !unlocked) {
             unlocked = dragged && contacts == 1 && action == MotionEvent.ACTION_MOVE
             // Starting from here, so that the page does not jump.
             fingers = 0
@@ -1175,9 +1185,9 @@ class CanvasView(
             return
         }
         // Only a single finger that actually moved the page throws it.
-        if (action == MotionEvent.ACTION_UP && travelled && fingers == 1) fling()
+        if (action == MotionEvent.ACTION_UP && travelled && !noFling && fingers == 1) fling()
         // After a pinch, the finger left behind must not throw it.
-        if (action == MotionEvent.ACTION_POINTER_DOWN) travelled = false
+        if (action == MotionEvent.ACTION_POINTER_DOWN) noFling = true
         val lifting = if (action == MotionEvent.ACTION_POINTER_UP) event.actionIndex else -1
         var n = 0
         var x = 0f
@@ -1194,6 +1204,17 @@ class CanvasView(
         }
         x /= n
         y /= n
+        // A lone finger must really move before the page does: a resting hand jitters.
+        if (n == 1 && !noFling && !travelled) {
+            travelled = action == MotionEvent.ACTION_MOVE && hypot(event.x - tapX, event.y - tapY) > touchSlop
+            // Starting from here, so that the page does not jump.
+            if (travelled) {
+                focusX = x
+                focusY = y
+                fingers = 1
+            } else fingers = 0
+            return
+        }
         var s = 0f
         for (i in 0 until event.pointerCount) {
             if (i == lifting || event.getToolType(i) != MotionEvent.TOOL_TYPE_FINGER) continue
@@ -1204,7 +1225,6 @@ class CanvasView(
         if (n == fingers && action == MotionEvent.ACTION_MOVE) {
             val factor = if (n > 1 && spread > 0 && s > 0) s / spread else 1f
             pan(x, y, factor, x - focusX, y - focusY)
-            if (n == 1 && hypot(event.x - tapX, event.y - tapY) > touchSlop) travelled = true
         }
         fingers = n
         focusX = x

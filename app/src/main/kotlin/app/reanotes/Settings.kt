@@ -45,6 +45,10 @@ class Settings(context: Context) {
         get() = tools.getInt("pressure", 1).coerceIn(0, 2)
         set(value) = tools.edit().putInt("pressure", value).apply()
 
+    var leftHanded: Boolean
+        get() = prefs.getBoolean("leftHanded", false)
+        set(value) = prefs.edit().putBoolean("leftHanded", value).apply()
+
     var hover: Boolean
         get() = prefs.getBoolean("hover", true)
         set(value) = prefs.edit().putBoolean("hover", value).apply()
@@ -166,6 +170,10 @@ class SettingsActivity : Activity() {
     private fun fill() {
         list.removeAllViews()
         group(R.string.pencil)
+        choice(
+            R.string.writing_hand, R.string.writing_hand_hint,
+            strings(R.string.hand_right, R.string.hand_left), if (settings.leftHanded) 1 else 0,
+        ) { settings.leftHanded = it == 1 }
         choice(
             R.string.swipe_action, R.string.swipe_hint,
             strings(R.string.thickness, R.string.colour, R.string.swipe_tool, R.string.off), settings.swipe.ordinal,

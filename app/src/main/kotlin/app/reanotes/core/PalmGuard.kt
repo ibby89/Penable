@@ -26,6 +26,13 @@ class PalmGuard<V> {
     /** Writing has only just stopped: no taps or pinches, and scrolling needs a real drag. */
     fun quiet(now: Long) = sincePen(now) < QUIET_MS
 
+    /**
+     * Whether a touch [dx], [dy] from where the pencil last was is where the writing
+     * hand rests: to that hand's side, level with the tip (within [above]) or lower.
+     */
+    fun underHand(now: Long, dx: Float, dy: Float, above: Float, leftHanded: Boolean) =
+        sincePen(now) < HAND_MS && (if (leftHanded) dx < 0 else dx > 0) && dy > -above
+
     fun began(now: Long, before: V) {
         touches.removeAll { t -> t.end.let { it != null && now - it > UNDO_MS } }
         touches += Touch(before)
@@ -49,5 +56,6 @@ class PalmGuard<V> {
     companion object {
         const val QUIET_MS = 1000L
         const val UNDO_MS = 1000L
+        const val HAND_MS = 10_000L
     }
 }

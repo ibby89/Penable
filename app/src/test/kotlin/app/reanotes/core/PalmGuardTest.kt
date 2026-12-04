@@ -19,6 +19,16 @@ class PalmGuardTest {
         assertFalse(guard.quiet(11_000))
     }
 
+    @Test fun theWritingHandRestsBesideAndBelowTheTip() {
+        guard.pen(10_000)
+        assertTrue(guard.underHand(15_000, 50f, 80f, 30f, leftHanded = false))
+        assertTrue(guard.underHand(15_000, 900f, -20f, 30f, leftHanded = false))
+        assertFalse(guard.underHand(15_000, 50f, -40f, 30f, leftHanded = false))
+        assertFalse(guard.underHand(15_000, -50f, 80f, 30f, leftHanded = false))
+        assertTrue(guard.underHand(15_000, -50f, 80f, 30f, leftHanded = true))
+        assertFalse(guard.underHand(20_000, 50f, 80f, 30f, leftHanded = false))
+    }
+
     @Test fun touchesJustBeforeThePencilAreUndoneTogether() {
         guard.began(10_000, "a")
         guard.ended(10_100, false)

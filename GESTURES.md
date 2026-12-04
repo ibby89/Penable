@@ -35,6 +35,12 @@ recordings of real note taking:
 - When the pencil arrives, whatever a touch did in the second before is undone, except
   a clear scroll like the one above, a clear pinch (the two fingers spreading or closing
   about 45 dp over more than a moment) or a double tap.
+- For 10 seconds after writing, a touch that begins where the writing hand rests (to
+  its side of the tip, from about 70 dp above downward) makes no taps or double taps,
+  and scrolls only after the longer drag. Pinching still works. The side follows the
+  Writing hand setting.
+- A lone finger must move a little before the page does.
+- A touch the system cancels is undone.
 - Three or more contacts are a hand until all of them lift.
 - The navigation bar is hidden while a note is open.
 

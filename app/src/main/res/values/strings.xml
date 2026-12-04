@@ -291,4 +291,8 @@
         <item quantity="one">%1$d page from %2$s</item>
         <item quantity="other">%1$d pages from %2$s</item>
     </plurals>
+    <string name="writing_hand">Writing hand</string>
+    <string name="writing_hand_hint">Helps ignore your resting palm</string>
+    <string name="hand_right">Right</string>
+    <string name="hand_left">Left</string>
 </resources>

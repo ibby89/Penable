@@ -311,4 +311,8 @@
         <item quantity="many">%1$d صفحة من %2$s</item>
         <item quantity="other">%1$d صفحة من %2$s</item>
     </plurals>
+    <string name="writing_hand">يد الكتابة</string>
+    <string name="writing_hand_hint">تساعد على تجاهل راحة يدك المستندة</string>
+    <string name="hand_right">اليمنى</string>
+    <string name="hand_left">اليسرى</string>
 </resources>
