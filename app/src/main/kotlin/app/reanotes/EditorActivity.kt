@@ -10,6 +10,9 @@ import android.view.WindowInsetsController
 import android.view.WindowInsets
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.app.Activity
 import android.content.Intent
@@ -345,25 +348,83 @@ class EditorActivity : Activity() {
         }
     }
 
+    /** A small sheet under the title, clear of the keyboard. Save or Enter renames. */
     private fun rename() {
         val book = Store.library.get(notebook) ?: return
+        popup?.dismiss()
         val name = EditText(this).apply {
             setSingleLine()
             setText(book.name)
+            textSize = 17f
+            typeface = face(false)
+            setTextColor(INK)
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+            background = rounded(SURFACE, 14, ACCENT).apply { setStroke(dp(2), ACCENT) }
+            setPaddingRelative(dp(16), 0, dp(48), 0)
+            imeOptions = EditorInfo.IME_ACTION_DONE
             selectAll()
         }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.rename)
-            .setView(FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(name) })
-            .setPositiveButton(R.string.rename) { _, _ ->
-                val value = name.text.toString().trim()
-                if (value.isNotEmpty()) Store.change({ rename(notebook, value) }) {
-                    canvas.currentPage?.let { showTitle(canvas.indexOf(it.id)) }
-                }
+        lateinit var box: PopupWindow
+        val save = text(getString(R.string.save), 15f, ON_ACCENT, true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(ACCENT, 22)
+            isClickable = true
+        }
+        fun commit() {
+            val value = name.text.toString().trim()
+            if (value.isEmpty()) return
+            box.dismiss()
+            if (value != book.name) Store.change({ rename(notebook, value) }) {
+                canvas.currentPage?.let { showTitle(canvas.indexOf(it.id)) }
             }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        }
+        save.setOnClickListener { commit() }
+        name.setOnEditorActionListener { _, _, _ -> commit(); true }
+        name.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(e: android.text.Editable?) { save.alpha = if (e.toString().isBlank()) 0.35f else 1f }
+            override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) = Unit
+            override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) = Unit
+        })
+        val cancel = text(getString(R.string.cancel), 15f, INK, true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(SURFACE, 22, LINE)
+            isClickable = true
+            setOnClickListener { box.dismiss() }
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(16))
+            background = rounded(SURFACE, 22, LINE)
+            addView(text(getString(R.string.rename), 17f, INK, true).apply { setPadding(0, 0, 0, dp(12)) })
+            addView(
+                FrameLayout(context).apply {
+                    addView(name, -1, dp(52))
+                    addView(
+                        button(R.drawable.ic_close, R.string.clear) { name.setText("") },
+                        FrameLayout.LayoutParams(dp(40), dp(40), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(6) },
+                    )
+                },
+            )
+            addView(
+                LinearLayout(context).apply {
+                    gravity = Gravity.END
+                    addView(cancel, dp(96), dp(44))
+                    addView(save, LinearLayout.LayoutParams(dp(96), dp(44)).apply { marginStart = dp(10) })
+                },
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) },
+            )
+        }
+        box = PopupWindow(panel, minOf(dp(430), resources.displayMetrics.widthPixels - dp(32)), -2, true).apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            elevation = dp(10).toFloat()
+            inputMethodMode = PopupWindow.INPUT_METHOD_NEEDED
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            PenWatch.guard(this)
+            showAsDropDown(titleArea, dp(16), -dp(6), Gravity.START)
+        }
+        popup = box
+        name.requestFocus()
+        name.post { getSystemService(InputMethodManager::class.java).showSoftInput(name, 0) }
     }
 
     private val sharing by lazy { ShareSheet(this, SAVE_PDF) }
@@ -415,13 +476,23 @@ class EditorActivity : Activity() {
             setPadding(dp(4), 0, dp(4), 0)
             addView(button(R.drawable.ic_back, R.string.back) { finish() }, dp(48), dp(48))
             addView(
+                // Tapping the name renames the note.
                 LinearLayout(context).apply {
                     gravity = Gravity.CENTER_VERTICAL
+                    setPaddingRelative(dp(10), 0, 0, 0)
                     addView(title)
                     addView(count)
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = getString(R.string.rename)
+                    setOnClickListener { rename() }
+                    foreground = android.graphics.drawable.RippleDrawable(
+                        ColorStateList.valueOf(TINT), null, android.graphics.drawable.ColorDrawable(Color.WHITE),
+                    )
                 },
-                LinearLayout.LayoutParams(0, -2, 1f),
+                LinearLayout.LayoutParams(-2, dp(44)),
             )
+            addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
         }
         undo = button(R.drawable.ic_undo, R.string.undo) { step(false) }
         redo = button(R.drawable.ic_redo, R.string.redo) { step(true) }

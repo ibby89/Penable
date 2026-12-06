@@ -524,6 +524,20 @@ class LibraryActivity : Activity() {
         icon(R.drawable.ic_settings, R.string.settings) { startActivity(Intent(this, SettingsActivity::class.java)) }
     }
 
+    /** The same actions as the selection bar, for one note, without selecting it. */
+    private fun noteMenu(entry: Entry, anchor: View) {
+        PopupMenu(this, anchor).apply {
+            fun item(label: Int, run: () -> Unit) = menu.add(label).setOnMenuItemClickListener { run(); true }
+            item(R.string.rename) { rename(entry) }
+            if (!entry.isFolder) item(R.string.change_cover) { recolour(entry) }
+            if (!entry.isFolder) item(R.string.share) { sharing.show(entry.id, entry.pages[0].id) }
+            item(R.string.move) { chooseFolder(listOf(entry.id)) }
+            item(R.string.duplicate) { duplicate(listOf(entry.id)) }
+            item(R.string.delete) { delete(listOf(entry.id)) }
+            show()
+        }
+    }
+
     /** Choosing the current order again reverses it. */
     private fun sortBy(by: Sort) {
         reverse = by == sort && !reverse
@@ -758,7 +772,7 @@ class LibraryActivity : Activity() {
                 addView(text(entry.name, 15f, bold = true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
                 addView(text("$size · $modified", 13f, MUTED).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
             }, LinearLayout.LayoutParams(0, -2, 1f))
-            if (selected.isEmpty()) addView(button(R.drawable.ic_more, R.string.more) { toggle(entry.id) }, dp(40), dp(48))
+            if (selected.isEmpty()) addView(button(R.drawable.ic_more, R.string.more) { noteMenu(entry, it) }, dp(40), dp(48))
         })
         behave(this, entry)
     }
@@ -839,8 +853,7 @@ class LibraryActivity : Activity() {
             .show()
     }
 
-    private fun chooseFolder() {
-        val moving = selected.toList()
+    private fun chooseFolder(moving: List<Long> = selected.toList()) {
         val targets = (listOf(ROOT to getString(R.string.my_notes)) +
             library.folders().map { f -> f.id to library.path(f.id).joinToString(" / ") { it.name } }
                 .sortedBy { it.second.lowercase() })
@@ -854,13 +867,12 @@ class LibraryActivity : Activity() {
 
     private fun moveTo(ids: List<Long>, target: Long) = done { ids.forEach { move(it, target) } }
 
-    private fun duplicate() {
-        val copies = selected.mapNotNull { library.get(it) }.map { it.id to getString(R.string.copy_name, it.name) }
+    private fun duplicate(ids: Collection<Long> = selected) {
+        val copies = ids.mapNotNull { library.get(it) }.map { it.id to getString(R.string.copy_name, it.name) }
         done { copies.forEach { (id, name) -> duplicate(id, name) } }
     }
 
-    private fun delete() {
-        val ids = selected.toList()
+    private fun delete(ids: List<Long> = selected.toList()) {
         done { ids.forEach { delete(it) } }
     }
 
