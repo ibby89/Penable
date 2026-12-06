@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "app.reanotes"
+    namespace = "app.penable"
     compileSdk = 36
 
     defaultConfig {

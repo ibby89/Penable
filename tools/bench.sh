@@ -28,13 +28,13 @@ $A install -r app/build/outputs/apk/bench/app-bench.apk >/dev/null || exit 1
 for n in ${*:-0 3000}; do
   echo "== $n strokes"
   $A shell am force-stop $P
-  $A shell am start -W -n $P/app.reanotes.SeedActivity --ei strokes $n --ei texts ${TEXTS:-0} >/dev/null
+  $A shell am start -W -n $P/app.penable.SeedActivity --ei strokes $n --ei texts ${TEXTS:-0} >/dev/null
   $A shell sleep 2
   $A shell am force-stop $P
   $A logcat -c
-  $A shell am start -W -n $P/app.reanotes.LibraryActivity | awk '/TotalTime/{print "  start  "$2" ms to first frame"}'
+  $A shell am start -W -n $P/app.penable.LibraryActivity | awk '/TotalTime/{print "  start  "$2" ms to first frame"}'
   $A shell sleep 3
-  $A logcat -d -s ReaNotes:I AndroidRuntime:E | grep -oE "loaded .*|FATAL.*" | sed 's/^/  /'
+  $A logcat -d -s Penable:I AndroidRuntime:E | grep -oE "loaded .*|FATAL.*" | sed 's/^/  /'
   reset
   for i in 1 2 3 4; do inp swipe 800 1900 800 900 500; inp swipe 800 900 800 1900 500; done
   report pan
