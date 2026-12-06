@@ -7,12 +7,24 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "app.reanotes.dev" // temporary until the name is final
+        applicationId = "app.penable"
         minSdk = 29
         targetSdk = 36
         versionCode = 1
         versionName = "0.0.1"
         ndk { abiFilters += "arm64-v8a" }
+    }
+
+    // The real key lives outside the project; tools/release.sh passes it in. Without it
+    // (a contributor's build) the release is signed with the debug key and cannot update ours.
+    val keyFile = System.getenv("PENABLE_KEY_FILE")
+    signingConfigs {
+        if (keyFile != null) create("release") {
+            storeFile = file(keyFile)
+            storePassword = System.getenv("PENABLE_KEY_PASSWORD")
+            keyAlias = "penable"
+            keyPassword = System.getenv("PENABLE_KEY_PASSWORD")
+        }
     }
 
     buildTypes {
@@ -30,7 +42,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            signingConfig = signingConfigs.getByName("debug") // local testing only
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 

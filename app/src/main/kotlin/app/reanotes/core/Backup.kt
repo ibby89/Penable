@@ -73,7 +73,9 @@ object Backup {
     }
 
     /** Unpacks into the empty directory [into]. Throws if the file is not whole and ours. */
-    fun read(from: InputStream, into: File, password: String? = null) {
+    fun read(from: InputStream, into: File, password: String? = null, reserve: Long = 256L shl 20) {
+        // A hostile file must not fill the tablet: stop with this much space still free.
+        var room = into.usableSpace - reserve
         val input = DataInputStream(BufferedInputStream(from, PIECE))
         val head = ByteArray(4)
         input.readFully(head)
@@ -94,7 +96,16 @@ object Backup {
                 if (!PARTS.matches(entry.name)) throw IOException("unexpected ${entry.name}")
                 val file = File(into, entry.name)
                 file.parentFile!!.mkdirs()
-                file.outputStream().use { zip.copyTo(it) }
+                file.outputStream().use { out ->
+                    val chunk = ByteArray(PIECE)
+                    while (true) {
+                        val n = zip.read(chunk)
+                        if (n < 0) break
+                        room -= n
+                        if (room < 0) throw IOException("not enough space")
+                        out.write(chunk, 0, n)
+                    }
+                }
                 if (entry.name == "library.rnl") index = true
             }
             // Read to the very end, so that a file cut short is not accepted.

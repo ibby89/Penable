@@ -26,6 +26,15 @@ class BackupTest {
         assertEquals(listOf("ReaNotes auto 2026-12-01 0900.reanotes"), staleBackups(names, 2))
     }
 
+    @Test fun restoreStopsBeforeFillingTheDevice() {
+        val file = temp.newFile().apply { writeBytes(Random(2).nextBytes(100_000)) }
+        val out = ByteArrayOutputStream()
+        Backup.write(listOf("library.rnl" to file), out)
+        assertThrows(IOException::class.java) {
+            Backup.read(out.toByteArray().inputStream(), temp.newFolder(), null, reserve = Long.MAX_VALUE)
+        }
+    }
+
     /** A folder holding a notebook with a typed box, a picture and a protected PDF. */
     private fun sample(): Library {
         val library = Library(temp.newFolder())

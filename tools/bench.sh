@@ -3,7 +3,7 @@
 set -u
 cd "$(dirname "$0")/.."
 A=${ADB:-$HOME/Library/Android/sdk/platform-tools/adb}
-P=app.reanotes.dev.bench
+P=app.penable.bench
 
 # Every gesture first checks that the bench app (or its options popup) is in front.
 focused() { $A shell dumpsys window | grep mCurrentFocus | grep -qE "$P/|PopupWindow" || { echo "bench app is not in front" >&2; exit 1; }; }
