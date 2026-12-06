@@ -88,6 +88,9 @@ class Settings(context: Context) {
 
 enum class Swipe { SIZE, COLOUR, TOOL, OFF }
 
+/** What a pen button switches to; pressed again it goes back. Stored by position. */
+enum class PenButton { ERASER, LASSO, HIGHLIGHTER, PEN, OFF }
+
 /** What the pencil's double tap does. Stored by position. */
 enum class PencilTap { ERASER, TOOL, COLOUR, OFF }
 
@@ -151,10 +154,13 @@ class SettingsActivity : Activity() {
     }
 
     /** [on] draws a switch in place of the value. */
-    private fun row(title: Int, hint: Int, value: String, on: Boolean? = null, onTap: () -> Unit) {
+    private fun row(title: Int, hint: Int, value: String, on: Boolean? = null, onTap: () -> Unit) =
+        row(getString(title), hint, value, on, onTap)
+
+    private fun row(title: String, hint: Int, value: String, on: Boolean? = null, onTap: () -> Unit) {
         val words = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(text(getString(title), 16f))
+            addView(text(title, 16f))
             if (hint != 0) addView(text(getString(hint), 13f, MUTED))
         }
         if (card.childCount > 0) card.addView(View(this).apply { setBackgroundColor(LINE) }, -1, 1)
@@ -165,7 +171,7 @@ class SettingsActivity : Activity() {
                 setPadding(0, dp(8), 0, dp(8))
                 isClickable = true
                 isFocusable = true
-                contentDescription = "${getString(title)}, $value"
+                contentDescription = "$title, $value"
                 addView(words, LinearLayout.LayoutParams(0, -2, 1f))
                 if (on == null) addView(text(value, 15f, MUTED).apply { setPadding(dp(12), 0, 0, 0) })
                 else addView(Switch(context).apply {
@@ -198,6 +204,41 @@ class SettingsActivity : Activity() {
             fill()
         }
 
+    /** Shows what the pen sends, so a pen we have not met can be added from a screenshot. */
+    private fun penTest() {
+        val log = text(getString(R.string.pen_test_empty), 13f).apply {
+            typeface = android.graphics.Typeface.MONOSPACE
+            setPadding(dp(24), dp(20), dp(24), dp(20))
+        }
+        val lines = ArrayDeque<String>()
+        fun add(line: String) {
+            lines.addFirst(line)
+            if (lines.size > 12) lines.removeLast()
+            log.text = lines.joinToString("\n")
+        }
+        object : android.app.Dialog(this) {
+            override fun dispatchGenericMotionEvent(e: android.view.MotionEvent): Boolean {
+                if (e.actionMasked != android.view.MotionEvent.ACTION_HOVER_MOVE) add(
+                    "${android.view.MotionEvent.actionToString(e.actionMasked)} tool=${e.getToolType(0)} " +
+                        "src=${Integer.toHexString(e.source)} btn=${e.buttonState}/${e.actionButton} " +
+                        "scroll=${e.getAxisValue(android.view.MotionEvent.AXIS_VSCROLL)} ${e.device?.name}",
+                )
+                return true
+            }
+
+            @android.annotation.SuppressLint("GestureBackNavigation") // it only lets Back through to close the dialog
+            override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean {
+                if (e.keyCode == android.view.KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e)
+                if (e.action == android.view.KeyEvent.ACTION_DOWN) add("KEY ${android.view.KeyEvent.keyCodeToString(e.keyCode)}")
+                return true
+            }
+        }.apply {
+            setTitle(R.string.pen_test)
+            setContentView(log)
+            show()
+        }
+    }
+
     private fun strings(vararg ids: Int) = ids.map(::getString)
 
     private fun fill() {
@@ -222,6 +263,18 @@ class SettingsActivity : Activity() {
         toggle(R.string.hover_preview, R.string.hover_hint, settings.hover) { settings.hover = it }
         toggle(R.string.hold_shapes, R.string.hold_hint, settings.holdForShapes) { settings.holdForShapes = it }
         toggle(R.string.scribble, R.string.scribble_hint, settings.scribbleErases) { settings.scribbleErases = it }
+
+        group(R.string.pens)
+        val book = PenBook(this)
+        val here = PenSetup.attached(this).takeIf { it.id != PenSetup.STYLUS }
+        val seen = (book.ids().map { Pen(it, book.name(it)) } + listOfNotNull(here)).distinctBy { it.id }
+        seen.forEach { pen ->
+            row(pen.name, 0, getString(if (book.asked(pen.id)) R.string.set_up_again else R.string.pen_new)) {
+                PenSetup.open(this, pen, change = book.asked(pen.id))
+            }
+        }
+        if (seen.isEmpty()) row(R.string.set_up_pen, R.string.set_up_pen_hint, "") { PenSetup.open(this, PenSetup.attached(this)) }
+        row(R.string.pen_test, R.string.pen_test_hint, "") { penTest() }
 
         group(R.string.new_notes)
         val last = getString(R.string.last_used)

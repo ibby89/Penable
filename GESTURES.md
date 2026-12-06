@@ -24,6 +24,22 @@ Selected objects: corners scale, the round handle turns (it settles at level and
 upright), and a typed box's side handles change its width. A turned box is shown level
 while it is typed in.
 
+## Pen buttons
+
+A button on the barrel of a pen switches to its tool; pressed again it goes back to the
+tool in use before. Only standard Android signals are read, nothing from a maker's own
+software: the stylus button keys (`KEYCODE_STYLUS_BUTTON_*`), a button pressed while the
+pen hovers (`ACTION_BUTTON_PRESS`), and a mouse wheel from a device that reports itself
+as a stylus or whose name has "pen" or "stylus" in it (wheel up is the button nearer the
+nib, down the far one; the Xiaomi Focus Pen is thought to work this way, unconfirmed).
+The first time a pen touches the screen Penable offers to set it up (known pens get their
+usual actions; others are asked to press their buttons, which are then remembered for that
+pen). Later pens are offered quietly as a banner in the library. Settings, Pens, sets up or
+changes any pen again.
+A mouse wheel from anything else still scrolls the page. The OPPO Pencil's swipe is
+separate (it is named "Pencil") and keeps its own setting. A button held down while
+touching still erases as before. Settings, Test the pen buttons, shows what a pen sends.
+
 ## Palm rejection
 
 A hand resting to write must never move, zoom or select. Agreed 2026-12-04, from

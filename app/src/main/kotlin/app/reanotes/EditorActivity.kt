@@ -36,6 +36,8 @@ import android.view.Gravity
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import app.reanotes.core.Pens
+import app.reanotes.core.Signal
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -76,6 +78,7 @@ class EditorActivity : Activity() {
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         PenWatch.see(event)
+        PenSetup.offer(this, event)
         return super.dispatchTouchEvent(event)
     }
 
@@ -908,20 +911,64 @@ class EditorActivity : Activity() {
         },
     )
 
-    /** The pencil's swipe arrives as a scroll from its own mouse device. */
+    private val pens by lazy { PenBook(this) }
+
+    /** The pencil's swipe, and a pen's barrel buttons, arrive as a scroll or a button press. */
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         PenWatch.see(event)
-        if (event.actionMasked == MotionEvent.ACTION_SCROLL &&
-            event.isFromSource(InputDevice.SOURCE_MOUSE)
-        ) {
-            val scroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
-            if (scroll == 0f) return true
-            if (event.device?.name?.contains("Pencil") != true) {
-                canvas.scrollPage(scroll)
-            } else swipe(if (scroll > 0) 1 else -1)
+        PenSetup.offer(this, event)
+        val signal = PenSetup.signalOf(event)
+        if (signal != null) {
+            val id = PenSetup.idOf(event.device)
+            when {
+                event.actionMasked != MotionEvent.ACTION_SCROLL -> penSignal(signal, id)
+                id == Pens.OPPO -> swipe(if (signal == Signal.WHEEL_UP) 1 else -1)
+                // A pen's wheel: up is one button, down the other. A real mouse still scrolls.
+                isPen(event, id) -> penSignal(signal, id)
+                else -> canvas.scrollPage(event.getAxisValue(MotionEvent.AXIS_VSCROLL))
+            }
             return true
         }
+        if (event.actionMasked == MotionEvent.ACTION_SCROLL && event.isFromSource(InputDevice.SOURCE_MOUSE)) return true
         return super.dispatchGenericMotionEvent(event)
+    }
+
+    // shortcut: a pen that calls itself neither pen nor stylus scrolls the page until its buttons are learned in the pen setup.
+    private fun isPen(event: MotionEvent, id: String) =
+        event.isFromSource(InputDevice.SOURCE_STYLUS) || event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS ||
+            Pens.looksLikePen(event.device?.name) || pens.learned(id)
+
+    private fun penSignal(signal: Signal, id: String) =
+        penButton(Pens.buttonFor(signal, pens.signal(id, 0), pens.signal(id, 1)), id)
+
+    private var lastButton = 0L
+    private var buttonBase: Tool? = null
+    private var buttonTool: Tool? = null
+
+    /** A barrel button: 0 is the one nearer the nib, 1 the far one. Pressed again, it goes back. */
+    private fun penButton(which: Int, id: String) {
+        val now = android.os.SystemClock.uptimeMillis()
+        // One press can arrive as several events.
+        if (notebook == 0L || now - lastButton < 300) return
+        lastButton = now
+        val to = when (pens.action(id, which)) {
+            PenButton.ERASER -> Tool.ERASER
+            PenButton.LASSO -> Tool.LASSO
+            PenButton.HIGHLIGHTER -> Tool.HIGHLIGHTER
+            PenButton.PEN -> Tool.PEN
+            PenButton.OFF -> return
+        }
+        val current = toolState.tool
+        if (current == to) {
+            switchTool(buttonBase?.takeIf { it != to } ?: previousTool.takeIf { it != to } ?: Tool.PEN)
+            buttonBase = null
+        } else {
+            // What was in use before the buttons took over, unless a button put us here.
+            if (current != buttonTool) buttonBase = current
+            switchTool(to)
+        }
+        buttonTool = to
+        popup?.dismiss()
     }
 
     @SuppressLint("GestureBackNavigation")
@@ -932,6 +979,7 @@ class EditorActivity : Activity() {
             }
             return true
         }
+        PenSetup.signalOf(event)?.let { penSignal(it, PenSetup.idOf(event.device)); return true }
         if (canvas.text.editor == null && search == null && shortcut(event)) return true
         return super.dispatchKeyEvent(event)
     }

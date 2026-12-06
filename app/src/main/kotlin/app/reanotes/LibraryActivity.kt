@@ -17,6 +17,7 @@ import android.text.TextUtils
 import android.text.format.DateUtils
 import android.view.DragEvent
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
@@ -195,6 +196,7 @@ class LibraryActivity : Activity() {
             addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         val content = FrameLayout(this).apply {
+            host = this
             addView(main)
             addView(add, FrameLayout.LayoutParams(-2, dp(56), Gravity.BOTTOM or Gravity.END).apply {
                 setMargins(dp(24), dp(24), dp(24), dp(24))
@@ -216,6 +218,18 @@ class LibraryActivity : Activity() {
                 fitSystemBars(this@LibraryActivity)
             },
         )
+    }
+
+    private var host: FrameLayout? = null
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        PenSetup.offer(this, event, host)
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        PenSetup.offer(this, event, host)
+        return super.dispatchGenericMotionEvent(event)
     }
 
     private fun togglePanel() {
