@@ -407,4 +407,6 @@
     <string name="clear_page">مسح الصفحة</string>
     <string name="delete_note">حذف الملاحظة</string>
     <string name="delete_note_message">تنتقل إلى المحذوفات الأخيرة وتبقى هناك ٣٠ يومًا.</string>
+    <string name="smoothing">تنعيم الخط</string>
+    <string name="smoothing_hint">يثبّت الخط، لكنه يطمس الحركات الصغيرة السريعة</string>
 </resources>

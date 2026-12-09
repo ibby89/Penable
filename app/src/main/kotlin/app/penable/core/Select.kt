@@ -61,10 +61,10 @@ fun StrokeData.transformed(m: Affine, id: Long, order: Long = this.order): Strok
         out[at] = m.x(x(i), y(i))
         out[at + 1] = m.y(x(i), y(i))
     }
-    return StrokeData(id, tool, color, if (tool.isShape) size else size * m.scale, out, order)
+    return StrokeData(id, tool, color, if (tool.isShape) size else size * m.scale, out, order, smooth)
 }
 
-fun StrokeData.recoloured(color: Int, id: Long) = StrokeData(id, tool, color, size, samples, order)
+fun StrokeData.recoloured(color: Int, id: Long) = StrokeData(id, tool, color, size, samples, order, smooth)
 
 /** [height] is the box's height as laid out, needed to turn it about its middle. */
 fun TextBox.transformed(m: Affine, id: Long, order: Long = this.order, height: Float = 0f): TextBox {

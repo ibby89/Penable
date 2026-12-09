@@ -62,7 +62,7 @@ class ToolState(private val prefs: SharedPreferences) {
     val pressureResponse: Int
         get() = prefs.getInt("pressure", 1).coerceIn(0, 2)
 
-    fun brush() = brushFor(tool, color, size)
+    fun brush(smooth: Boolean) = brushFor(tool, color, size, smooth)
 
     /** The colours ink can be, whichever tool is selected. */
     val inkColors: List<Pair<Int, Int>>

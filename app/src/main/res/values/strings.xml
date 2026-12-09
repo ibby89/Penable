@@ -387,4 +387,6 @@
     <string name="clear_page">Clear page</string>
     <string name="delete_note">Delete note</string>
     <string name="delete_note_message">It moves to Recently deleted, where it stays for 30 days.</string>
+    <string name="smoothing">Smoothing</string>
+    <string name="smoothing_hint">Steadies the line, but rounds off small, quick strokes</string>
 </resources>

@@ -58,3 +58,9 @@ Injected zigzag (2026-12-09), same input to each: both unsmoothed pens followed 
 the smoothed one cut about two thirds off its height. (Injected timing is not handwriting
 timing, so the size of the effect on real writing will differ.) The choice is logged as
 `brush N` lines in the decision log.
+
+### Result (2026-12-09)
+Blind: pen 1 (no smoothing, pressure width) "really great"; pen 2 (smoothed, the old pen)
+"good"; pen 3 (no smoothing, even width) brought back the extra effort. Adopted pen 1.
+Smoothing is now a per-pen setting, off by default, saved with each stroke; the test pens
+are gone. Strokes saved before this have no mark and so draw unsmoothed.

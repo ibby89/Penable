@@ -51,6 +51,9 @@ class PenBook(context: Context) {
     fun signal(id: String, which: Int): Signal? = Signal.entries.getOrNull(p.getInt("$id.s$which", -1))
     fun setSignal(id: String, which: Int, s: Signal?) = p.edit().putInt("$id.s$which", s?.ordinal ?: -1).apply()
     fun learned(id: String) = signal(id, 0) != null
+
+    fun smooth(id: String) = p.getBoolean("$id.smooth", false)
+    fun setSmooth(id: String, on: Boolean) = p.edit().putBoolean("$id.smooth", on).apply()
 }
 
 /** Finds the pen in use and offers to set it up: once for the first pen, quietly for later ones. */
@@ -410,10 +413,15 @@ private class PenSheet(private val a: Activity, private val pen: Pen) : Dialog(a
                 }
             }
         }
+        val smoothing = listOf(s(R.string.off), s(R.string.on))
+        val smooth = if (book.smooth(pen.id)) 1 else 0
+        p.addView(info(R.drawable.ic_pen, s(R.string.smoothing), smoothing[smooth], 2) { choose(smoothing, smooth) { book.setSmooth(pen.id, it == 1) } })
+        p.line(body(s(R.string.smoothing_hint), 14f), 4)
         p.line(
             actions(
                 a.pill(s(R.string.done), true) { done() },
                 a.pill(s(R.string.back_suggested), false) {
+                    book.setSmooth(pen.id, false)
                     if (pen.id == Pens.OPPO) { settings.swipe = Swipe.SIZE; settings.doubleTap = PencilTap.ERASER }
                     else { val id = if (book.learned(pen.id)) pen.id else learned.id; book.setAction(id, 0, PenButton.ERASER); book.setAction(id, 1, PenButton.LASSO) }
                     change()

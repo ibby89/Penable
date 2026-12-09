@@ -34,6 +34,8 @@ class StrokeData(
     val samples: FloatArray,
     /** Drawing order. Pieces left by the rubber keep their parent's place. */
     val order: Long = id,
+    /** Pen ink drawn with smoothing, a setting of the pen it was written with. */
+    val smooth: Boolean = false,
 ) {
     val count get() = samples.size / STRIDE
     fun x(i: Int) = samples[i * STRIDE]

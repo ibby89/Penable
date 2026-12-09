@@ -17,24 +17,22 @@ import app.penable.core.Tool
 
 private const val EPSILON = 0.05f // page units
 
-private val penFamily by lazy { StockBrushes.pressurePen() }
-private val highlighterFamily by lazy { StockBrushes.highlighter() }
-
-/**
- * Pens being compared blind in the bench app (research/palm): which one writes most like
- * paper? Every other build leaves [testBrush] at -1 and uses the usual pen.
- */
-var testBrush = -1
+// Smoothing rounds off small, quick shapes, so strokes have to be exaggerated: it is off
+// unless chosen for a pen. Chosen blind over the smoothed pen (research/palm).
+private val smoothPenFamily by lazy { StockBrushes.pressurePen() }
 
 @OptIn(ExperimentalInkCustomBrushApi::class)
-private val testFamilies by lazy {
-    fun unsmoothed(f: BrushFamily) = f.copy(coats = f.coats, inputModel = BrushFamily.InputModel.PASSTHROUGH_MODEL)
-    listOf(unsmoothed(penFamily), penFamily, unsmoothed(StockBrushes.marker()))
+private val penFamily by lazy {
+    smoothPenFamily.copy(coats = smoothPenFamily.coats, inputModel = BrushFamily.InputModel.PASSTHROUGH_MODEL)
 }
-const val TEST_BRUSHES = 3
+private val highlighterFamily by lazy { StockBrushes.highlighter() }
 
-fun brushFor(tool: Tool, color: Int, size: Float): Brush = Brush.createWithColorIntArgb(
-    family = if (tool == Tool.HIGHLIGHTER) highlighterFamily else testFamilies.takeIf { testBrush >= 0 }?.get(testBrush) ?: penFamily,
+fun brushFor(tool: Tool, color: Int, size: Float, smooth: Boolean): Brush = Brush.createWithColorIntArgb(
+    family = when {
+        tool == Tool.HIGHLIGHTER -> highlighterFamily
+        smooth -> smoothPenFamily
+        else -> penFamily
+    },
     colorIntArgb = color,
     size = size,
     epsilon = EPSILON,
@@ -55,7 +53,7 @@ fun Stroke.toData(id: Long): StrokeData {
         samples[o + 5] = input.orientationRadians
     }
     val tool = if (brush.family == highlighterFamily) Tool.HIGHLIGHTER else Tool.PEN
-    return StrokeData(id, tool, brush.colorIntArgb, brush.size, samples)
+    return StrokeData(id, tool, brush.colorIntArgb, brush.size, samples, smooth = brush.family == smoothPenFamily)
 }
 
 /** The paintable form of a stroke, or of a mark on text, which needs no ink engine. */
@@ -75,5 +73,5 @@ fun StrokeData.toInk(): Stroke {
             orientationRadians = samples[o + 5],
         )
     }
-    return Stroke(brushFor(tool, color, size), batch)
+    return Stroke(brushFor(tool, color, size, smooth), batch)
 }
