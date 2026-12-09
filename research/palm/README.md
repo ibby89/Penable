@@ -35,3 +35,15 @@ change to the view, to its own files folder. In the editor, **volume down** mark
 wrong" and **volume up** marks "a deliberate gesture was ignored" (the keys do not change the
 volume there). Use it for real practice notes for a few days, then run `tools/palm-pull.sh clear`
 with the tablet connected. Pulled logs land in `data/<model>/*-field.decisions`.
+
+## External pen test, 2026-12-09 (logs in `pen-tests/`, git-ignored), checked against the code
+- Hand at the bottom edge triggered the system Home gesture (finger contact at y=2476; the
+  gesture strip starts at 2471). The navigation bar WAS hidden at that moment (insets null from
+  22:09:11 to 22:10:43), so hiding it is not enough on ColorOS. The log shows
+  `isGestureMisTouchPreventionEnable = false`. Untested idea: hide the status bar too.
+- `mEglSurface == EGL_NO_SURFACE` (about 28,000 times) is not a Penable fault as such:
+  Notability logged it 24,338 times in the same day's test.
+- Pen feel ("more effort than Notability"): not pressure, sample rate, missing prediction or
+  buffered input (Penable uses MotionEventPredictor and requestUnbufferedDispatch). Left to
+  test: the Ink brush's smoothing and the pressure-to-width curve.
+- The pen driver sends negative tilt as unsigned 16-bit; what apps receive is unverified.
