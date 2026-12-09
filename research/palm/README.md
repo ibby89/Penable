@@ -15,3 +15,10 @@ Plan and results are kept here so nothing lives only in a chat.
   `touchpanel`), same coordinate space (26880 x 40320).
 - Finger reports contact size (TOUCH_MAJOR/MINOR, 0-255) but no pressure. Pen reports
   pressure (14 bit) and tilt X/Y (+-60). Pen hover (ABS_DISTANCE) is only 0 or 1.
+- Mistouches concentrate low on the screen (2026-12-09, user report and data): in s3 83% of
+  finger contact starts were in the bottom quarter (y above 1890 of 2520 px) while the pen
+  was there only 15% of the time. The stray zoom/pan and the stray tap began at y 2050-2110.
+  The hand's heel lands well below the pen tip, near the bottom edge.
+- Fault found in s3: a 2-contact touch beginning under the writing hand moved the view
+  (zoom and pan) without counting as a pinch or drag, and was never put back (only cancelled
+  touches are undone). Candidate fixes are in the notes for the next step, not yet built.
