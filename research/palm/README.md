@@ -22,3 +22,9 @@ Plan and results are kept here so nothing lives only in a chat.
 - Fault found in s3: a 2-contact touch beginning under the writing hand moved the view
   (zoom and pan) without counting as a pinch or drag, and was never put back (only cancelled
   touches are undone). Candidate fixes are in the notes for the next step, not yet built.
+- Holding the tablet by the edge (s5): 7 of 18 finger contacts were within 80 px of a side
+  edge (none in any other recording except 2 in s1). Two of them were acted on (a 2-contact
+  view move at 47.8 s, undone 1.4 s later by the pen arriving; a tap at 125.4 s). Candidate:
+  a touch that starts at the very edge is the holding hand and should be ignored.
+- Logging gap: the decision log only records touches that start as ACTION_DOWN. Touches that
+  begin while the pen is down, and page moves in general, need their own log lines.
