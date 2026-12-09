@@ -8,3 +8,5 @@ notability/
 screenshots/
 Screenshot*
 *.png.tmp
+research/palm/data/
+research/screens/
