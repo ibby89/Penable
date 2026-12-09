@@ -28,3 +28,10 @@ Plan and results are kept here so nothing lives only in a chat.
   a touch that starts at the very edge is the holding hand and should be ignored.
 - Logging gap: the decision log only records touches that start as ACTION_DOWN. Touches that
   begin while the pen is down, and page moves in general, need their own log lines.
+
+## Field recording (no cable needed)
+The bench app (teal icon) logs every touch, pen and hover event, the app's decisions and every
+change to the view, to its own files folder. In the editor, **volume down** marks "a touch went
+wrong" and **volume up** marks "a deliberate gesture was ignored" (the keys do not change the
+volume there). Use it for real practice notes for a few days, then run `tools/palm-pull.sh clear`
+with the tablet connected. Pulled logs land in `data/<model>/*-field.decisions`.

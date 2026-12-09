@@ -990,6 +990,13 @@ class EditorActivity : Activity() {
 
     @SuppressLint("GestureBackNavigation")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Palm rejection research (bench app only): the volume keys mark what went wrong.
+        if (Trace.enabled && (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || event.keyCode == KeyEvent.KEYCODE_VOLUME_UP)) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                Trace.log(event.eventTime, if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) "mark wrong" else "mark ignored")
+            }
+            return true
+        }
         if (event.isCtrlPressed && canvas.text.editor == null && event.keyCode == KeyEvent.KEYCODE_Z) {
             if (event.action == KeyEvent.ACTION_DOWN) {
                 step(event.isShiftPressed)

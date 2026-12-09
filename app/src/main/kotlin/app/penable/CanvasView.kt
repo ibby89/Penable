@@ -614,6 +614,7 @@ class CanvasView(
     }
 
     override fun onInterceptHoverEvent(event: MotionEvent): Boolean {
+        Trace.touch(event)
         if (event.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) {
             if (isPencil(event.getToolType(0))) {
                 if (!penNear && event.actionMasked != MotionEvent.ACTION_HOVER_EXIT) penArrived(event.eventTime)
@@ -675,6 +676,7 @@ class CanvasView(
     }
 
     private fun touched(event: MotionEvent): Boolean {
+        Trace.touch(event)
         predictor.record(event)
         nib.visibility = View.GONE
         val action = event.actionMasked
