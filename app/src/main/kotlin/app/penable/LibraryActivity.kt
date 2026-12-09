@@ -41,6 +41,9 @@ import java.text.Collator
 private const val BIN = -1L
 /** Where it shows the bookmarked pages of every notebook. */
 private const val BOOKMARKED = -2L
+
+/** Where it shows the pinned notebooks of every folder. */
+private const val PINNED = -3L
 /** Wide enough for the side panel: a small tablet held upright is. */
 private const val SIDEBAR_FROM_DP = 700
 private const val RAIL_DP = 64
@@ -115,6 +118,7 @@ class LibraryActivity : Activity() {
     }
 
     private val sharing by lazy { ShareSheet(this, SAVE_SHARE) }
+    private val actions by lazy { NoteMenu(this, sharing) { selected.clear(); show() } }
 
     override fun onKeyShortcut(keyCode: Int, event: android.view.KeyEvent): Boolean {
         if (keyCode != android.view.KeyEvent.KEYCODE_F) return super.onKeyShortcut(keyCode, event)
@@ -258,6 +262,7 @@ class LibraryActivity : Activity() {
         side.addView(View(this), -1, dp(12))
         acceptDrop(icon(R.drawable.ic_home, R.string.my_notes, folder == ROOT) { enter(ROOT) }, ROOT)
         icon(R.drawable.ic_bookmark, R.string.bookmarks, folder == BOOKMARKED) { enter(BOOKMARKED) }
+        icon(R.drawable.ic_pin_outline, R.string.pinned, folder == PINNED) { enter(PINNED) }
         // Folders open the panel, where they are listed by name.
         icon(R.drawable.ic_folder, R.string.folders, folder > 0) { togglePanel() }
         side.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
@@ -424,11 +429,13 @@ class LibraryActivity : Activity() {
         val entries = when (folder) {
             BIN -> library.deleted()
             BOOKMARKED -> emptyList()
+            PINNED -> library.all().filter { it.pinned && !it.isFolder }
+                .sortedWith(compareBy(Collator.getInstance()) { it.name })
             else -> library.children(folder, sort, reverse)
         }
         rows = if (folder == BOOKMARKED) bookmarked() else buildList {
             when {
-                entries.isEmpty() -> add(Row.Empty(if (folder == BIN) R.string.empty_bin else R.string.empty_folder))
+                entries.isEmpty() -> add(Row.Empty(when (folder) { BIN -> R.string.empty_bin; PINNED -> R.string.no_pinned; else -> R.string.empty_folder }))
                 folder == BIN -> entries.forEach { add(Row.Line(it)) }
                 !grid -> {
                     add(Row.Columns)
@@ -459,6 +466,7 @@ class LibraryActivity : Activity() {
         ROOT -> getString(R.string.my_notes)
         BIN -> getString(R.string.recently_deleted)
         BOOKMARKED -> getString(R.string.bookmarks)
+        PINNED -> getString(R.string.pinned)
         else -> library.get(folder)?.name.orEmpty()
     }
 
@@ -497,13 +505,13 @@ class LibraryActivity : Activity() {
             }
             val one = selected.singleOrNull()?.let { library.get(it) }
             if (one != null) {
-                icon(R.drawable.ic_rename, R.string.rename) { rename(one) }
-                if (!one.isFolder) icon(R.drawable.ic_palette, R.string.change_cover) { recolour(one) }
+                icon(R.drawable.ic_rename, R.string.rename) { actions.rename(one) }
+                if (!one.isFolder) icon(R.drawable.ic_palette, R.string.change_cover) { actions.recolour(one) }
                 if (!one.isFolder) icon(R.drawable.ic_share, R.string.share) { sharing.show(one.id, one.pages[0].id) }
             }
-            icon(R.drawable.ic_move, R.string.move) { chooseFolder() }
-            icon(R.drawable.ic_copy, R.string.duplicate) { duplicate() }
-            icon(R.drawable.ic_trash, R.string.delete) { delete() }
+            icon(R.drawable.ic_move, R.string.move) { actions.chooseFolder(selected.toList()) }
+            icon(R.drawable.ic_copy, R.string.duplicate) { actions.duplicate(selected) }
+            icon(R.drawable.ic_trash, R.string.delete) { actions.delete(selected.toList()) }
             return
         }
         if (folder != ROOT) icon(R.drawable.ic_back, R.string.back) { goBack() }
@@ -534,22 +542,9 @@ class LibraryActivity : Activity() {
         }
         if (sidebar != null) return
         icon(R.drawable.ic_bookmark, R.string.bookmarks) { enter(BOOKMARKED) }
+        icon(R.drawable.ic_pin_outline, R.string.pinned) { enter(PINNED) }
         icon(R.drawable.ic_trash, R.string.recently_deleted) { enter(BIN) }
         icon(R.drawable.ic_settings, R.string.settings) { startActivity(Intent(this, SettingsActivity::class.java)) }
-    }
-
-    /** The same actions as the selection bar, for one note, without selecting it. */
-    private fun noteMenu(entry: Entry, anchor: View) {
-        PopupMenu(this, anchor).apply {
-            fun item(label: Int, run: () -> Unit) = menu.add(label).setOnMenuItemClickListener { run(); true }
-            item(R.string.rename) { rename(entry) }
-            if (!entry.isFolder) item(R.string.change_cover) { recolour(entry) }
-            if (!entry.isFolder) item(R.string.share) { sharing.show(entry.id, entry.pages[0].id) }
-            item(R.string.move) { chooseFolder(listOf(entry.id)) }
-            item(R.string.duplicate) { duplicate(listOf(entry.id)) }
-            item(R.string.delete) { delete(listOf(entry.id)) }
-            show()
-        }
     }
 
     /** Choosing the current order again reverses it. */
@@ -635,6 +630,7 @@ class LibraryActivity : Activity() {
         val places = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         acceptDrop(item(places, getString(R.string.my_notes), R.drawable.ic_home, folder == ROOT) { enter(ROOT) }, ROOT)
         item(places, getString(R.string.bookmarks), R.drawable.ic_bookmark, folder == BOOKMARKED) { enter(BOOKMARKED) }
+        item(places, getString(R.string.pinned), R.drawable.ic_pin_outline, folder == PINNED) { enter(PINNED) }
         val folders = library.folders().groupBy { it.parent }
         if (folders.isNotEmpty()) {
             places.addView(text(getString(R.string.folders), 13f, MUTED, true).apply { setPadding(dp(12), dp(16), dp(12), dp(4)) })
@@ -733,7 +729,7 @@ class LibraryActivity : Activity() {
                 DragEvent.ACTION_DRAG_EXITED, DragEvent.ACTION_DRAG_ENDED -> v.alpha = 1f
                 DragEvent.ACTION_DROP -> {
                     v.alpha = 1f
-                    if (allowed) moveTo(dragged, target)
+                    if (allowed) actions.moveTo(dragged, target)
                 }
             }
             true
@@ -769,6 +765,11 @@ class LibraryActivity : Activity() {
             View(context).apply { setBackgroundColor(COVERS[entry.cover.coerceIn(COVERS.indices)].first) },
             FrameLayout.LayoutParams(if (width > dp(60)) dp(14) else dp(6), -1, Gravity.START),
         )
+        if (entry.pinned) addView(
+            ImageView(context).apply { setImageResource(R.drawable.ic_pin); contentDescription = getString(R.string.pinned) },
+            FrameLayout.LayoutParams(if (width > dp(60)) dp(28) else dp(16), if (width > dp(60)) dp(28) else dp(16), Gravity.END or Gravity.TOP)
+                .apply { setMargins(dp(2), dp(2), dp(2), dp(2)) },
+        )
     }
 
     private fun bookCard(entry: Entry) = LinearLayout(this).apply {
@@ -786,7 +787,7 @@ class LibraryActivity : Activity() {
                 addView(text(entry.name, 15f, bold = true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
                 addView(text("$size · $modified", 13f, MUTED).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
             }, LinearLayout.LayoutParams(0, -2, 1f))
-            if (selected.isEmpty()) addView(button(R.drawable.ic_more, R.string.more) { noteMenu(entry, it) }, dp(40), dp(48))
+            if (selected.isEmpty()) addView(button(R.drawable.ic_more, R.string.more) { actions.show(entry, it) }, dp(40), dp(48))
         })
         behave(this, entry)
     }
@@ -838,57 +839,6 @@ class LibraryActivity : Activity() {
     }
 
     // Changes
-
-    private fun rename(entry: Entry) {
-        val name = EditText(this).apply {
-            setText(entry.name)
-            setSingleLine()
-            selectAll()
-        }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.rename)
-            .setView(FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(name) })
-            .setPositiveButton(R.string.rename) { _, _ ->
-                val value = name.text.toString().trim()
-                if (value.isNotEmpty()) done { rename(entry.id, value) }
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
-        name.requestFocus()
-    }
-
-    private fun recolour(entry: Entry) {
-        AlertDialog.Builder(this)
-            .setTitle(R.string.change_cover)
-            .setSingleChoiceItems(COVERS.map { getString(it.second) }.toTypedArray(), entry.cover) { dialog, which ->
-                dialog.dismiss()
-                done { recolour(entry.id, which) }
-            }
-            .show()
-    }
-
-    private fun chooseFolder(moving: List<Long> = selected.toList()) {
-        val targets = (listOf(ROOT to getString(R.string.my_notes)) +
-            library.folders().map { f -> f.id to library.path(f.id).joinToString(" / ") { it.name } }
-                .sortedBy { it.second.lowercase() })
-            .filter { (id, _) -> moving.any { library.canMove(it, id) } }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.move)
-            .setItems(targets.map { it.second }.toTypedArray()) { _, which -> moveTo(moving, targets[which].first) }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
-    }
-
-    private fun moveTo(ids: List<Long>, target: Long) = done { ids.forEach { move(it, target) } }
-
-    private fun duplicate(ids: Collection<Long> = selected) {
-        val copies = ids.mapNotNull { library.get(it) }.map { it.id to getString(R.string.copy_name, it.name) }
-        done { copies.forEach { (id, name) -> duplicate(id, name) } }
-    }
-
-    private fun delete(ids: List<Long> = selected.toList()) {
-        done { ids.forEach { delete(it) } }
-    }
 
     /** Makes a change, ends any selection and redraws. */
     private fun done(work: app.penable.core.Library.() -> Unit) {

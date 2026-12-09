@@ -121,6 +121,7 @@ class CanvasView(
     // Palm rejection by timing and number of contacts.
     private class Before(val scale: Float, val x: Float, val y: Float, val selected: Boolean, val typing: Boolean)
     private val guard = PalmGuard<Before>()
+    init { Trace.start(context) }
     private var before: Before? = null
     /** The finger gesture began soon after writing. */
     private var doubtful = false
@@ -456,6 +457,17 @@ class CanvasView(
         changed(sheet, area)
     }
 
+    /** Takes everything off the page being read, as one edit that undo brings back. False if nothing was there. */
+    fun clearPage(): Boolean {
+        val sheet = sheets.getOrNull(current) ?: return false
+        val items = sheet.items ?: return false
+        if (items.isEmpty() && sheet.texts.isEmpty()) return false
+        val edit = Edit(emptyList(), items.keys.toList(), sheet.page.id, emptyList(), sheet.texts.keys.toList())
+        apply(edit)
+        edited(edit)
+        return true
+    }
+
     /** True while a stroke or erase is under way; undo must wait. */
     val busy get() = penPointer != -1 || lasso.busy
 
@@ -666,6 +678,7 @@ class CanvasView(
                 event.eventTime, event.x - penX, event.y - penY, HAND_ABOVE_DP * density, settings.leftHanded,
             )
             before = null
+            Trace.log(event.eventTime, "down ${if (finger) "finger" else "pen"} doubtful=$doubtful underHand=$underHand x=${event.x.toInt()} y=${event.y.toInt()}")
             if (finger) {
                 before = Before(viewport.scale, viewport.offsetX, viewport.offsetY, lasso.active, text.editor != null)
                     .also { guard.began(event.eventTime, it) }
@@ -744,12 +757,14 @@ class CanvasView(
         if (action == MotionEvent.ACTION_POINTER_UP && event.flags and MotionEvent.FLAG_CANCELED != 0 &&
             !isPencil(event.getToolType(event.actionIndex))
         ) {
+            Trace.log(event.eventTime, "palm system-cancelled")
             palm = true
             before?.let(::putBack)
         }
         if (before == null) return
         contacts = maxOf(contacts, event.pointerCount)
         if (contacts >= 3 && !palm) {
+            Trace.log(event.eventTime, "palm contacts=$contacts")
             // Whatever the first two did was the hand arriving.
             palm = true
             before?.let(::putBack)
@@ -776,6 +791,7 @@ class CanvasView(
     private fun putBack(old: Before) {
         halt()
         val moved = old.scale != viewport.scale || old.x != viewport.offsetX || old.y != viewport.offsetY
+        Trace.log(android.os.SystemClock.uptimeMillis(), "undo moved=$moved")
         if (moved) viewport.restore(old.scale, old.x, old.y)
         if (!old.selected && lasso.active) lasso.clear()
         if (!old.typing && text.editor != null) text.finish()
@@ -794,6 +810,12 @@ class CanvasView(
         // A clear scroll, pinch or double tap was meant, and the pencil does not undo it.
         val meant = dragged || (pinched && !doubtful) || doubleTapped
         val cancelled = action == MotionEvent.ACTION_CANCEL || event.flags and MotionEvent.FLAG_CANCELED != 0
+        Trace.log(
+            event.eventTime,
+            "finger-end contacts=$contacts dragged=$dragged pinched=$pinched doubleTapped=$doubleTapped palm=$palm " +
+                "cancelled=$cancelled doubtful=$doubtful underHand=$underHand " +
+                "scale=${old.scale}->${viewport.scale} x=${old.x}->${viewport.offsetX} y=${old.y}->${viewport.offsetY}",
+        )
         guard.ended(event.eventTime, meant && !palm && !cancelled)
         // A clear gesture the system merely took over stays; anything else cancelled is reversed.
         if (cancelled && !meant) return putBack(old)
@@ -816,6 +838,7 @@ class CanvasView(
 
     /** One finger tap selects the object there, or closes what is open. See GESTURES.md. */
     private fun fingerTap(x: Float, y: Float) {
+        Trace.log(android.os.SystemClock.uptimeMillis(), "tap")
         if (text.editor != null) return text.finish()
         // With the Text tool a tap on empty page also starts a box.
         if (toolState.tool == Tool.TEXT) return text.tap(x, y)
@@ -825,6 +848,7 @@ class CanvasView(
 
     /** What a finger's double tap does: open the object there, or else change the zoom. See GESTURES.md. */
     private fun fingerDoubleTap(x: Float, y: Float) {
+        Trace.log(android.os.SystemClock.uptimeMillis(), "double-tap")
         if (text.editor != null) return
         if (text.doubleTap(x, y)) return
         // The first tap has already selected it.
@@ -1024,6 +1048,7 @@ class CanvasView(
     private fun endPen(event: MotionEvent, cancelled: Boolean) {
         if (penPointer == -1) return
         val id = stroke
+        Trace.log(event.eventTime, "pen-end cancelled=$cancelled stroke=${id != null}")
         if (textPointer) {
             textPointer = false
             text.up(cancelled)

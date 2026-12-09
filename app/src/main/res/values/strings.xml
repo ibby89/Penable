@@ -380,4 +380,11 @@
     <string name="sig_press2">Pen button 2</string>
     <string name="sig_key1">Stylus key 1</string>
     <string name="sig_key2">Stylus key 2</string>
+    <string name="pin">Pin</string>
+    <string name="unpin">Unpin</string>
+    <string name="pinned">Pinned</string>
+    <string name="no_pinned">No pinned notes yet. Use Pin in a note’s menu.</string>
+    <string name="clear_page">Clear page</string>
+    <string name="delete_note">Delete note</string>
+    <string name="delete_note_message">It moves to Recently deleted, where it stays for 30 days.</string>
 </resources>

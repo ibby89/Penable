@@ -44,7 +44,7 @@ class NewItemDialog(
         super.onCreate(savedInstanceState)
         name = EditText(context).apply {
             setSingleLine()
-            hint = activity.getString(R.string.name)
+            hint = today()
             background = activity.rounded(SURFACE, 14, LINE)
             setPaddingRelative(activity.dp(16), 0, activity.dp(16), 0)
         }
@@ -180,10 +180,13 @@ class NewItemDialog(
         })
     }
 
+    /** A new note's name unless one is typed: the day, as in Wed 9 Dec 2026. */
+    private fun today() = java.text.SimpleDateFormat("EEE d MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date())
+
     private fun create(button: View) {
         button.isEnabled = false // one tap, one notebook
         val title = name.text.toString().trim().ifEmpty {
-            activity.getString(if (folder) R.string.untitled_folder else R.string.title)
+            if (folder) activity.getString(R.string.untitled_folder) else today()
         }
         prefs.edit().putInt("cover", cover).putInt("paper", paper.ordinal).putInt("size", size.ordinal).apply()
         var id = 0L

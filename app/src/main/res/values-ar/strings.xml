@@ -400,4 +400,11 @@
     <string name="sig_press2">زر القلم 2</string>
     <string name="sig_key1">مفتاح القلم 1</string>
     <string name="sig_key2">مفتاح القلم 2</string>
+    <string name="pin">تثبيت</string>
+    <string name="unpin">إلغاء التثبيت</string>
+    <string name="pinned">مثبّت</string>
+    <string name="no_pinned">لا توجد ملاحظات مثبّتة بعد. استخدم «تثبيت» من قائمة الملاحظة.</string>
+    <string name="clear_page">مسح الصفحة</string>
+    <string name="delete_note">حذف الملاحظة</string>
+    <string name="delete_note_message">تنتقل إلى المحذوفات الأخيرة وتبقى هناك ٣٠ يومًا.</string>
 </resources>

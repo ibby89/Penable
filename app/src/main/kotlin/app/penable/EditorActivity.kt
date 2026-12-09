@@ -336,6 +336,23 @@ class EditorActivity : Activity() {
                 true
             }
             menu.add(R.string.rename).setOnMenuItemClickListener { rename(); true }
+            menu.add(R.string.clear_page).setOnMenuItemClickListener {
+                canvas.text.finish()
+                canvas.deselect()
+                canvas.clearPage()
+                true
+            }
+            menu.add(R.string.delete_note).setOnMenuItemClickListener {
+                canvas.text.finish()
+                canvas.deselect()
+                AlertDialog.Builder(this@EditorActivity)
+                    .setTitle(R.string.delete_note)
+                    .setMessage(R.string.delete_note_message)
+                    .setPositiveButton(R.string.delete) { _, _ -> Store.change({ delete(notebook) }) { finish() } }
+                    .setNegativeButton(R.string.cancel, null)
+                    .show()
+                true
+            }
             menu.add(R.string.share_pdf).setOnMenuItemClickListener {
                 canvas.text.finish()
                 canvas.deselect()

@@ -71,6 +71,8 @@ class Entry(
     var deleted: Long = 0,
     /** The page last looked at. */
     var lastPage: Long = 0,
+    /** Notebooks only: kept at the top of their folder. */
+    var pinned: Boolean = false,
 )
 
 enum class Sort { NAME, MODIFIED, SIZE }
@@ -198,7 +200,8 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
             .sortedWith(order.thenBy { it.id })
         // Folders stay first whichever way the list runs.
         val (folders, books) = (if (reverse) sorted.asReversed() else sorted).partition { it.isFolder }
-        return folders + books
+        // Pinned notebooks come first, each group in the order chosen.
+        return folders + books.filter { it.pinned } + books.filter { !it.pinned }
     }
 
     /** Number of items directly inside a folder. */
@@ -218,6 +221,8 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
         add(Entry(nextId++, parent, name, false, clock(), cover, mutableListOf(Page(nextId++, paper, size))))
 
     @Synchronized fun rename(id: Long, name: String) = change(id) { it.name = name }
+
+    @Synchronized fun pin(id: Long, on: Boolean) = change(id, touch = false) { if (!it.isFolder) it.pinned = on }
 
     @Synchronized fun recolour(id: Long, cover: Int) = change(id) { it.cover = cover }
 
@@ -472,6 +477,10 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
                 writeLong(doc)
                 writeUTF(password)
             }
+            // Added later, so it comes last: older readers stop before it.
+            val pinned = entries.values.filter { it.pinned }
+            writeInt(pinned.size)
+            pinned.forEach { writeLong(it.id) }
         }
         val bytes = body.toByteArray()
         val temp = File(dir, "library.rnl.tmp")
@@ -513,6 +522,7 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
                 entry
             }
             val secrets = if (v2) List(d.readInt()) { d.readLong() to d.readUTF() } else emptyList()
+            if (v2 && d.available() > 0) List(d.readInt()) { d.readLong() }.forEach { id -> loaded.find { it.id == id }?.pinned = true }
             loaded.forEach { entries[it.id] = it }
             passwords.putAll(secrets)
             nextId = next

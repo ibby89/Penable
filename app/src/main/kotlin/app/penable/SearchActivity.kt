@@ -22,6 +22,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.BaseAdapter
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
@@ -35,6 +36,7 @@ import java.util.concurrent.Executors
 
 const val EXTRA_QUERY = "query"
 private const val LIMIT = 300
+private const val SAVE_SHARE = 21
 
 private enum class Scope(val label: Int) {
     ALL(R.string.everything), NAMES(R.string.names), TYPED(R.string.typed_text), PDF(R.string.pdf_text)
@@ -56,6 +58,8 @@ class SearchActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var chips: LinearLayout
     private val later = Runnable { run() }
+    private val sharing by lazy { ShareSheet(this, SAVE_SHARE) }
+    private val actions by lazy { NoteMenu(this, sharing) { run() } }
 
     private val adapter = object : BaseAdapter() {
         override fun getCount() = rows.size
@@ -236,6 +240,8 @@ class SearchActivity : Activity() {
 
     private fun view(hit: Hit): View = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
+        // The three dots are focusable, which would otherwise stop the row's own tap from opening the note.
+        descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         setPadding(dp(16), dp(12), dp(16), dp(12))
         minimumHeight = dp(72)
         background = rounded(SURFACE, 16, LINE)
@@ -259,6 +265,15 @@ class SearchActivity : Activity() {
                 maxLines = 3
             }, -1, -2)
         }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (hit.entry.pinned) addView(
+            ImageView(context).apply { setImageResource(R.drawable.ic_pin); contentDescription = getString(R.string.pinned) },
+            LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(4) },
+        )
+        addView(button(R.drawable.ic_more, R.string.more) { actions.show(hit.entry, it) }, dp(40), dp(48))
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == SAVE_SHARE) sharing.save(data?.data.takeIf { resultCode == RESULT_OK })
     }
 
     private fun open(hit: Hit) {

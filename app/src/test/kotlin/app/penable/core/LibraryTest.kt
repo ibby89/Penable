@@ -34,6 +34,21 @@ class LibraryTest {
         assertEquals(a.pages, again.get(a.id)!!.pages)
     }
 
+    @Test fun pinnedNotebooksComeFirstAndSurviveReopening() {
+        val lib = open()
+        val f = lib.createFolder(ROOT, "z folder")
+        lib.book(name = "a")
+        val b = lib.book(name = "b")
+        lib.pin(b.id, true)
+        lib.pin(f.id, true) // folders cannot be pinned
+        assertEquals(listOf("z folder", "b", "a"), lib.names())
+        assertEquals(listOf("z folder", "b", "a"), open().names())
+        assertTrue(open().get(b.id)!!.pinned)
+        assertFalse(open().get(f.id)!!.pinned)
+        lib.pin(b.id, false)
+        assertEquals(listOf("z folder", "a", "b"), open().names())
+    }
+
     @Test fun damagedIndexFallsBackToThePreviousOne() {
         open().run { createFolder(ROOT, "one"); createFolder(ROOT, "two") }
         File(folder.root, "library.rnl").writeText("rubbish")
