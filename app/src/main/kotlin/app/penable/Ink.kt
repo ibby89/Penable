@@ -4,6 +4,8 @@
 package app.penable
 
 import androidx.ink.brush.Brush
+import androidx.ink.brush.BrushFamily
+import androidx.ink.brush.ExperimentalInkCustomBrushApi
 import androidx.ink.brush.InputToolType
 import androidx.ink.brush.StockBrushes
 import androidx.ink.strokes.MutableStrokeInputBatch
@@ -18,8 +20,21 @@ private const val EPSILON = 0.05f // page units
 private val penFamily by lazy { StockBrushes.pressurePen() }
 private val highlighterFamily by lazy { StockBrushes.highlighter() }
 
+/**
+ * Pens being compared blind in the bench app (research/palm): which one writes most like
+ * paper? Every other build leaves [testBrush] at -1 and uses the usual pen.
+ */
+var testBrush = -1
+
+@OptIn(ExperimentalInkCustomBrushApi::class)
+private val testFamilies by lazy {
+    fun unsmoothed(f: BrushFamily) = f.copy(coats = f.coats, inputModel = BrushFamily.InputModel.PASSTHROUGH_MODEL)
+    listOf(unsmoothed(penFamily), penFamily, unsmoothed(StockBrushes.marker()))
+}
+const val TEST_BRUSHES = 3
+
 fun brushFor(tool: Tool, color: Int, size: Float): Brush = Brush.createWithColorIntArgb(
-    family = if (tool == Tool.HIGHLIGHTER) highlighterFamily else penFamily,
+    family = if (tool == Tool.HIGHLIGHTER) highlighterFamily else testFamilies.takeIf { testBrush >= 0 }?.get(testBrush) ?: penFamily,
     colorIntArgb = color,
     size = size,
     epsilon = EPSILON,

@@ -97,6 +97,7 @@ class EditorActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (packageName.endsWith(".bench")) testBrush = getSharedPreferences("bench", MODE_PRIVATE).getInt("brush", 0)
         requestHighRefreshRate()
         Store.open(this)
         toolState = ToolState(getSharedPreferences("tools", MODE_PRIVATE))
@@ -336,6 +337,13 @@ class EditorActivity : Activity() {
                 true
             }
             menu.add(R.string.rename).setOnMenuItemClickListener { rename(); true }
+            if (Trace.enabled) menu.add("Test pen ${testBrush + 1} of $TEST_BRUSHES: next").setOnMenuItemClickListener {
+                testBrush = (testBrush + 1) % TEST_BRUSHES
+                getSharedPreferences("bench", MODE_PRIVATE).edit().putInt("brush", testBrush).apply()
+                Trace.log(android.os.SystemClock.uptimeMillis(), "brush ${testBrush + 1}")
+                android.widget.Toast.makeText(this@EditorActivity, "Test pen ${testBrush + 1}", android.widget.Toast.LENGTH_SHORT).show()
+                true
+            }
             menu.add(R.string.clear_page).setOnMenuItemClickListener {
                 canvas.text.finish()
                 canvas.deselect()

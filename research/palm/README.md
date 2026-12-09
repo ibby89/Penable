@@ -51,3 +51,10 @@ with the tablet connected. Pulled logs land in `data/<model>/*-field.decisions`.
   navigation bar hidden, 3 of 3 swipes went Home (reproduces the report). With the status bar
   hidden too, 3 of 3 still went Home (`isGestureMisTouchPreventionEnable = false` either way).
   Full screen does not help; change not kept.
+
+## Blind pen test (bench app: note menu, "Test pen N of 3: next")
+The mapping is `testFamilies` in `Ink.kt`; keep it from the tester until they have chosen.
+Injected zigzag (2026-12-09), same input to each: both unsmoothed pens followed it exactly;
+the smoothed one cut about two thirds off its height. (Injected timing is not handwriting
+timing, so the size of the effect on real writing will differ.) The choice is logged as
+`brush N` lines in the decision log.
