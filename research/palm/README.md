@@ -47,3 +47,7 @@ with the tablet connected. Pulled logs land in `data/<model>/*-field.decisions`.
   buffered input (Penable uses MotionEventPredictor and requestUnbufferedDispatch). Left to
   test: the Ink brush's smoothing and the pressure-to-width curve.
 - The pen driver sends negative tilt as unsigned 16-bit; what apps receive is unverified.
+- Tested 2026-12-09 on the bench app with `input swipe` from the bottom edge: with only the
+  navigation bar hidden, 3 of 3 swipes went Home (reproduces the report). With the status bar
+  hidden too, 3 of 3 still went Home (`isGestureMisTouchPreventionEnable = false` either way).
+  Full screen does not help; change not kept.
