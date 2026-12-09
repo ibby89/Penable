@@ -655,10 +655,38 @@ class CanvasView(
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(event: MotionEvent): Boolean {
+    override fun onTouchEvent(event: MotionEvent): Boolean = touched(event).also { traceView(event) }
+
+    private var tracedScale = 0f
+    private var tracedX = 0f
+    private var tracedY = 0f
+    private var tracedAt = 0L
+
+    /** Research log: every change to what is on screen, whatever caused it (bench app only). */
+    private fun traceView(event: MotionEvent) {
+        val ended = event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL
+        if (viewport.scale == tracedScale && viewport.offsetX == tracedX && viewport.offsetY == tracedY) return
+        if (!ended && event.eventTime - tracedAt < 100) return
+        tracedScale = viewport.scale
+        tracedX = viewport.offsetX
+        tracedY = viewport.offsetY
+        tracedAt = event.eventTime
+        Trace.log(event.eventTime, "view scale=$tracedScale x=$tracedX y=$tracedY pointers=${event.pointerCount} pen=${penPointer != -1}")
+    }
+
+    private fun touched(event: MotionEvent): Boolean {
         predictor.record(event)
         nib.visibility = View.GONE
         val action = event.actionMasked
+        if (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP) {
+            val i = event.actionIndex
+            Trace.log(
+                event.eventTime,
+                "pointer ${if (action == MotionEvent.ACTION_POINTER_DOWN) "down" else "up"} " +
+                    "${if (isPencil(event.getToolType(i))) "pen" else "finger"} n=${event.pointerCount} " +
+                    "x=${event.getX(i).toInt()} y=${event.getY(i).toInt()} pen=${penPointer != -1}",
+            )
+        }
         if (action == MotionEvent.ACTION_DOWN) {
             // A new gesture: anything left over from a lost lift is abandoned.
             endPen(event, cancelled = true)

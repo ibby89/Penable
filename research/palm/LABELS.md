@@ -13,3 +13,4 @@
 | s5-hold-bezel 115432 | 46.8 s | Volume down (not described). App log: thumb at the left edge (x about 29 px, y 846): 2-contact touch at 47.8-48.7 s not doubted, view moved, then undone at 49.25 s when the pen came back |
 | s5-hold-bezel 115432 | 110.3 s | Volume down (not described). App log shows nothing; raw contacts at 108.4-111.2 s while the pen was in range but not touching (gap in pen writing 108-120 s). Instrumentation gap: touches that begin while the pen is down are not logged |
 | s5-hold-bezel 115432 | 125.4 s | Not marked. A tap was acted on from the left-edge thumb (x 27, y 886), not doubted |
+| s3b-write-low 120356 | whole file | No volume marks (no mistouches reported). App log: 4 two-finger touches (75, 107, 108.5, 129 s; two pinch-like, at the left edge x=40 and the bottom y=2103) were cancelled by the system and reversed; no view change from any touch. 63% of finger contacts in the bottom quarter |
