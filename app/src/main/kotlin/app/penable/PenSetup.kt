@@ -26,7 +26,9 @@ import android.view.Window
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
+import app.penable.core.MAX_SMOOTHING
 import app.penable.core.Pens
 import app.penable.core.Signal
 
@@ -52,8 +54,8 @@ class PenBook(context: Context) {
     fun setSignal(id: String, which: Int, s: Signal?) = p.edit().putInt("$id.s$which", s?.ordinal ?: -1).apply()
     fun learned(id: String) = signal(id, 0) != null
 
-    fun smooth(id: String) = p.getBoolean("$id.smooth", false)
-    fun setSmooth(id: String, on: Boolean) = p.edit().putBoolean("$id.smooth", on).apply()
+    fun smoothing(id: String) = p.getInt("$id.smoothing", 0)
+    fun setSmoothing(id: String, to: Int) = p.edit().putInt("$id.smoothing", to).apply()
 }
 
 /** Finds the pen in use and offers to set it up: once for the first pen, quietly for later ones. */
@@ -224,24 +226,29 @@ private class PenSheet(private val a: Activity, private val pen: Pen) : Dialog(a
     }
 
     /** A line with an icon, a title and either a value or, when [pick] is given, a choice. */
-    private fun info(icon: Int, title: String, value: String, key: Int = -1, pick: (() -> Unit)? = null): View {
+    private fun info(icon: Int, title: String, value: String, key: Int = -1, pick: (() -> Unit)? = null): View =
+        info(
+            icon, title,
+            a.text(value, 15f, if (pick != null) INK else MUTED, pick != null).apply {
+                gravity = Gravity.CENTER
+                minHeight = a.dp(44)
+                if (pick != null) {
+                    setPadding(a.dp(14), 0, a.dp(14), 0)
+                    background = a.rounded(TINT, 12)
+                    isClickable = true
+                    setOnClickListener { pick() }
+                }
+            },
+            key,
+        )
+
+    private fun info(icon: Int, title: String, value: View, key: Int = -1): View {
         val row = LinearLayout(a).apply {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = a.dp(64)
             addView(tile(icon), a.dp(40), a.dp(40))
             addView(a.text(title, 16f, INK, true).apply { setPaddingRelative(a.dp(14), 0, a.dp(8), 0) }, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(
-                a.text(value, 15f, if (pick != null) INK else MUTED, pick != null).apply {
-                    gravity = Gravity.CENTER
-                    minHeight = a.dp(44)
-                    if (pick != null) {
-                        setPadding(a.dp(14), 0, a.dp(14), 0)
-                        background = a.rounded(TINT, 12)
-                        isClickable = true
-                        setOnClickListener { pick() }
-                    }
-                },
-            )
+            addView(value)
         }
         if (key >= 0) rows[key] = row
         return LinearLayout(a).apply {
@@ -413,15 +420,13 @@ private class PenSheet(private val a: Activity, private val pen: Pen) : Dialog(a
                 }
             }
         }
-        val smoothing = listOf(s(R.string.off), s(R.string.on))
-        val smooth = if (book.smooth(pen.id)) 1 else 0
-        p.addView(info(R.drawable.ic_pen, s(R.string.smoothing), smoothing[smooth], 2) { choose(smoothing, smooth) { book.setSmooth(pen.id, it == 1) } })
+        p.addView(smoothing())
         p.line(body(s(R.string.smoothing_hint), 14f), 4)
         p.line(
             actions(
                 a.pill(s(R.string.done), true) { done() },
                 a.pill(s(R.string.back_suggested), false) {
-                    book.setSmooth(pen.id, false)
+                    book.setSmoothing(pen.id, 0)
                     if (pen.id == Pens.OPPO) { settings.swipe = Swipe.SIZE; settings.doubleTap = PencilTap.ERASER }
                     else { val id = if (book.learned(pen.id)) pen.id else learned.id; book.setAction(id, 0, PenButton.ERASER); book.setAction(id, 1, PenButton.LASSO) }
                     change()
@@ -431,6 +436,32 @@ private class PenSheet(private val a: Activity, private val pen: Pen) : Dialog(a
         )
         if (pen.id != Pens.OPPO) p.line(foot(R.string.try_foot), 14)
         p.line(where(), 6)
+    }
+
+    /** A slider from 0.0 to 1.0 with its value beside the title. */
+    private fun smoothing(): View {
+        fun shown(step: Int) = String.format("%.1f", step.toFloat() / MAX_SMOOTHING)
+        val now = book.smoothing(pen.id)
+        val value = a.text(shown(now), 15f, INK, true)
+        val slider = SeekBar(a).apply {
+            max = MAX_SMOOTHING
+            progress = now
+            minimumHeight = a.dp(48)
+            contentDescription = s(R.string.smoothing)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, step: Int, byUser: Boolean) {
+                    value.text = shown(step)
+                    book.setSmoothing(pen.id, step)
+                }
+                override fun onStartTrackingTouch(bar: SeekBar) {}
+                override fun onStopTrackingTouch(bar: SeekBar) {}
+            })
+        }
+        return LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(info(R.drawable.ic_pen, s(R.string.smoothing), value.also { it.setPadding(a.dp(14), 0, a.dp(14), 0) }))
+            addView(slider, -1, -2)
+        }
     }
 
     private fun choose(names: List<String>, now: Int, pick: (Int) -> Unit) {

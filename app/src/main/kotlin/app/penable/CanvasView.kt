@@ -1030,8 +1030,8 @@ class CanvasView(
                 val sheet = penSheet ?: return
                 val toSheet = Matrix(viewToPage).apply { postTranslate(-sheet.area.left, -sheet.area.top) }
                 shaped(event) { real ->
-                    val smooth = PenBook(context).smooth(PenSetup.attached(context).id)
-                    stroke = wet.startStroke(real, penPointer, toolState.brush(smooth), toSheet, Matrix())
+                    val smoothing = PenBook(context).smoothing(PenSetup.attached(context).id)
+                    stroke = wet.startStroke(real, penPointer, toolState.brush(smoothing), toSheet, Matrix())
                         .also { wetPages[it] = sheet.page.id }
                 }
                 shapes.start(
@@ -1133,7 +1133,7 @@ class CanvasView(
             // A piece made earlier in this sweep never existed as far as undo is concerned.
             if (!pieces.remove(data)) erased += data
             for (samples in remaining) {
-                val piece = StrokeData(nextId++, data.tool, data.color, data.size, samples, data.order, data.smooth)
+                val piece = StrokeData(nextId++, data.tool, data.color, data.size, samples, data.order, data.smoothing)
                 val item = piece.toItem()
                 items[piece] = item
                 pieces += piece

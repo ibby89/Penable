@@ -11,28 +11,32 @@ import androidx.ink.brush.StockBrushes
 import androidx.ink.strokes.MutableStrokeInputBatch
 import androidx.ink.strokes.Stroke
 import androidx.ink.strokes.StrokeInput
+import app.penable.core.MAX_SMOOTHING
 import app.penable.core.STRIDE
 import app.penable.core.StrokeData
 import app.penable.core.Tool
 
 private const val EPSILON = 0.05f // page units
 
-// Smoothing rounds off small, quick shapes, so strokes have to be exaggerated: it is off
-// unless chosen for a pen. Chosen blind over the smoothed pen (research/palm).
-private val smoothPenFamily by lazy { StockBrushes.pressurePen() }
+// Smoothing averages the pen's path over a moment, rounding off small, quick shapes so
+// that strokes have to be exaggerated: it is off unless chosen for a pen (research/palm).
+private const val WINDOW_MS_PER_STEP = 4L
+private const val UPSAMPLING_HZ = 180
 
+/** The pen at each step of smoothing; the first leaves the pen's path as it was. */
 @OptIn(ExperimentalInkCustomBrushApi::class)
-private val penFamily by lazy {
-    smoothPenFamily.copy(coats = smoothPenFamily.coats, inputModel = BrushFamily.InputModel.PASSTHROUGH_MODEL)
+private val penFamilies by lazy {
+    val pen = StockBrushes.pressurePen()
+    List(MAX_SMOOTHING + 1) {
+        val model = if (it == 0) BrushFamily.InputModel.PASSTHROUGH_MODEL
+        else BrushFamily.InputModel.SlidingWindowModel(it * WINDOW_MS_PER_STEP, UPSAMPLING_HZ)
+        pen.copy(coats = pen.coats, inputModel = model)
+    }
 }
 private val highlighterFamily by lazy { StockBrushes.highlighter() }
 
-fun brushFor(tool: Tool, color: Int, size: Float, smooth: Boolean): Brush = Brush.createWithColorIntArgb(
-    family = when {
-        tool == Tool.HIGHLIGHTER -> highlighterFamily
-        smooth -> smoothPenFamily
-        else -> penFamily
-    },
+fun brushFor(tool: Tool, color: Int, size: Float, smoothing: Int): Brush = Brush.createWithColorIntArgb(
+    family = if (tool == Tool.HIGHLIGHTER) highlighterFamily else penFamilies[smoothing.coerceIn(0, MAX_SMOOTHING)],
     colorIntArgb = color,
     size = size,
     epsilon = EPSILON,
@@ -53,7 +57,7 @@ fun Stroke.toData(id: Long): StrokeData {
         samples[o + 5] = input.orientationRadians
     }
     val tool = if (brush.family == highlighterFamily) Tool.HIGHLIGHTER else Tool.PEN
-    return StrokeData(id, tool, brush.colorIntArgb, brush.size, samples, smooth = brush.family == smoothPenFamily)
+    return StrokeData(id, tool, brush.colorIntArgb, brush.size, samples, smoothing = penFamilies.indexOf(brush.family).coerceAtLeast(0))
 }
 
 /** The paintable form of a stroke, or of a mark on text, which needs no ink engine. */
@@ -73,5 +77,5 @@ fun StrokeData.toInk(): Stroke {
             orientationRadians = samples[o + 5],
         )
     }
-    return Stroke(brushFor(tool, color, size, smooth), batch)
+    return Stroke(brushFor(tool, color, size, smoothing), batch)
 }

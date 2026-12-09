@@ -11,7 +11,7 @@ Agreed 2026-12-03. Check every new option against this before adding it.
 Current placement:
 
 - **Global:** writing hand (for palm rejection), pencil double tap (where the tablet announces it), pencil swipe action (stroke size by default; colour, tool or off),
-  per-pen settings (Settings, Pens: set up again, smoothing (off by default), and the two barrel buttons, eraser and lasso by default; each can be eraser, lasso, highlighter, pen or off) and a test screen that shows what a pen sends,
+  per-pen settings (Settings, Pens: set up again, smoothing (0.0 to 1.0, 0.0 by default), and the two barrel buttons, eraser and lasso by default; each can be eraser, lasso, highlighter, pen or off) and a test screen that shows what a pen sends,
   pressure sensitivity, hover preview, draw and hold for shapes, scribble to erase,
   paper for new notebooks, font and size for new text boxes (each can follow the last
   used), what to do with large files and pictures,

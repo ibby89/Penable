@@ -25,6 +25,9 @@ enum class Tool {
 /** Values stored per input sample: x, y, time (ms), pressure, tilt, orientation. */
 const val STRIDE = 6
 
+/** Smoothing is chosen in tenths: 0.0 to 1.0. */
+const val MAX_SMOOTHING = 10
+
 /** A finished stroke in page coordinates (PDF points). Immutable once created. */
 class StrokeData(
     val id: Long,
@@ -34,8 +37,8 @@ class StrokeData(
     val samples: FloatArray,
     /** Drawing order. Pieces left by the rubber keep their parent's place. */
     val order: Long = id,
-    /** Pen ink drawn with smoothing, a setting of the pen it was written with. */
-    val smooth: Boolean = false,
+    /** How much pen ink is smoothed, 0 (not at all) to [MAX_SMOOTHING]: set per pen. */
+    val smoothing: Int = 0,
 ) {
     val count get() = samples.size / STRIDE
     fun x(i: Int) = samples[i * STRIDE]

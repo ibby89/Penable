@@ -178,7 +178,10 @@ class Journal(private val file: File) {
         d.writeFloat(s.size)
         d.writeVar(s.count.toLong())
         d.write(encodeSamples(s.samples))
-        if (s.smooth) d.write(SMOOTH_TAIL)
+        if (s.smoothing > 0) {
+            d.write(SMOOTH_MARK)
+            d.writeByte(s.smoothing)
+        }
     }
 
     private fun textRecord(box: TextBox) = record { d ->
@@ -199,9 +202,10 @@ class Journal(private val file: File) {
         val size = d.readFloat()
         val count = d.readVar().toInt()
         val samples = decodeSamples(payload, payload.size - bytes.available(), count)
-        val smooth = payload.size > SMOOTH_TAIL.size &&
-            SMOOTH_TAIL.indices.all { payload[payload.size - SMOOTH_TAIL.size + it] == SMOOTH_TAIL[it] }
-        return StrokeData(id, tool, color, size, samples, order, smooth)
+        val mark = payload.size - SMOOTH_MARK.size - 1
+        val smoothed = mark > 0 && payload.last() in 1..MAX_SMOOTHING &&
+            SMOOTH_MARK.indices.all { payload[mark + it] == SMOOTH_MARK[it] }
+        return StrokeData(id, tool, color, size, samples, order, if (smoothed) payload.last().toInt() else 0)
     }
 
     private fun readV1(d: DataInputStream, ordered: Boolean): StrokeData {
@@ -235,10 +239,11 @@ class Journal(private val file: File) {
         const val COMPACT_AFTER = 200
 
         /**
-         * Marks a smoothed stroke, after its samples. Older versions never read this far:
+         * Marks a smoothed stroke: these zeros after its samples, then one byte of how much.
+         * Older versions never read this far:
          * the sample decoder takes zeros past its end anyway. A new kind of record would
          * not do, as they cut a file off at the first one they do not know.
          */
-        val SMOOTH_TAIL = ByteArray(17).also { it[16] = 1 }
+        val SMOOTH_MARK = ByteArray(16)
     }
 }

@@ -64,3 +64,5 @@ Blind: pen 1 (no smoothing, pressure width) "really great"; pen 2 (smoothed, the
 "good"; pen 3 (no smoothing, even width) brought back the extra effort. Adopted pen 1.
 Smoothing is now a per-pen setting, off by default, saved with each stroke; the test pens
 are gone. Strokes saved before this have no mark and so draw unsmoothed.
+Later the same day it became a slider, 0.0 to 1.0: each tenth is 4 ms of averaging window at
+180 Hz, so the old pen (20 ms) is 0.5. Injected zigzags flatten steadily from 0.0 to 1.0.

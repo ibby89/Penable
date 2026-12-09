@@ -52,13 +52,13 @@ class CodecTest {
         val file = java.io.File.createTempFile("page", ".journal").apply { delete(); deleteOnExit() }
         val random = Random(7)
         val strokes = (1L..400L).map {
-            StrokeData(it, Tool.PEN, -1, 2f, handwriting(random, 1 + random.nextInt(40)), smooth = it % 2 == 0L)
+            StrokeData(it, Tool.PEN, -1, 2f, handwriting(random, 1 + random.nextInt(40)), smoothing = (it % (MAX_SMOOTHING + 1)).toInt())
         }
         Journal(file).apply { load(); append(Edit(strokes, emptyList())); close() }
         val read = Journal(file).load()
         for (s in strokes) {
             val back = read.getValue(s.id)
-            assertEquals(s.smooth, back.smooth)
+            assertEquals(s.smoothing, back.smoothing)
             assertClose(s.samples, back.samples)
         }
     }
