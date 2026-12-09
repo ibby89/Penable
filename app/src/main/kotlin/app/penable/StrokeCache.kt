@@ -300,7 +300,8 @@ class StrokeCache(private val snapshot: () -> List<Layer>, private val onReady: 
 
             val behind = inTile.any { layer -> layer.printed && layer.items.any { it.data.tool.behind } }
             if (behind && tile.under == null) {
-                val bitmap = Bitmap.createBitmap(TILE, TILE, Bitmap.Config.RGB_565)
+                // White all over: a repaint may reach only part of the tile, and new bitmaps are black.
+                val bitmap = Bitmap.createBitmap(TILE, TILE, Bitmap.Config.RGB_565).apply { eraseColor(Color.WHITE) }
                 tile.under = bitmap
                 tile.underCanvas = Canvas(bitmap)
             }
