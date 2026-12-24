@@ -200,6 +200,11 @@ private class PenSheet(private val a: Activity, private val pen: Pen) : Dialog(a
     }
 
     private fun s(id: Int) = a.getString(id)
+
+    /** A thin line across. Its height is given, because a bare view takes all the room there is. */
+    private fun LinearLayout.rule(top: Int) =
+        addView(View(a).apply { setBackgroundColor(LINE) }, LinearLayout.LayoutParams(-1, 1).apply { topMargin = a.dp(top) })
+
     private fun LinearLayout.line(v: View, top: Int = 12) = addView(v, LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dp(top) })
     private fun label(id: Int) = a.text(s(id).uppercase(), 13f, MUTED, true).apply { letterSpacing = 0.08f }
     private fun body(t: String, size: Float = 16f) = a.text(t, size, MUTED)
@@ -318,9 +323,9 @@ private class PenSheet(private val a: Activity, private val pen: Pen) : Dialog(a
                 },
             )
         }
-        p.line(View(a).apply { setBackgroundColor(LINE) }, 8)
+        p.rule(8)
         p.addView(step(1, near != null, R.string.button_near, near?.let { a.getString(R.string.heard_to, tools[0]) } ?: s(R.string.press_first)))
-        p.line(View(a).apply { setBackgroundColor(LINE) }, 0)
+        p.rule(0)
         p.addView(step(2, far != null, R.string.button_far, far?.let { a.getString(R.string.heard_to, tools[1]) } ?: s(R.string.press_now)))
         val use = a.pill(s(R.string.use_these), true) { save() }.apply { if (near == null) alpha = 0.35f; isEnabled = near != null }
         p.line(
@@ -370,7 +375,7 @@ private class PenSheet(private val a: Activity, private val pen: Pen) : Dialog(a
             addView(a.text(s(k), 15f, MUTED), a.dp(150), -2)
             addView(a.text(v, 15f, INK, true), LinearLayout.LayoutParams(0, -2, 1f))
         }
-        p.line(View(a).apply { setBackgroundColor(LINE) }, 8)
+        p.rule(8)
         listOf(
             R.string.pen_name to learned.name, R.string.device_ids to ids,
             R.string.button1_sent to signalName(near), R.string.button2_sent to signalName(far),
