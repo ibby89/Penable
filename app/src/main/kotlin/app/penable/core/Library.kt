@@ -15,6 +15,7 @@ import java.nio.file.StandardCopyOption
 import java.text.Collator
 import java.util.zip.CRC32
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 /** Stored by position: only ever add at the end. */
 enum class Paper {
@@ -39,7 +40,25 @@ enum class PageSize(val width: Float, val height: Float) {
 val OFFERED_SIZES = PageSize.entries - PageSize.NOTABILITY
 
 /** A page of an imported PDF, shown instead of paper. [doc] names the stored file. */
-data class PdfRef(val doc: Long, val index: Int, val width: Float, val height: Float)
+data class PdfRef(val doc: Long, val index: Int, val width: Float, val height: Float) {
+    /** This page, or an A4 one where the file gave a size no page can have. */
+    fun sane() = if (width in SIDES && height in SIDES) this else copy(width = PageSize.A4.width, height = PageSize.A4.height)
+
+    /**
+     * Pixels across for a picture of the whole page, [width] at most. Fewer for a
+     * very long page, because Android will not draw a bitmap over 100 MB.
+     */
+    fun pixelsAcross(width: Int): Int {
+        val shape = this.width / height
+        return minOf(width.toFloat(), sqrt(MAX_PIXELS * shape), MAX_TALL * shape).toInt().coerceAtLeast(1)
+    }
+
+    private companion object {
+        val SIDES = 3f..200_000f
+        const val MAX_PIXELS = 12_000_000f
+        const val MAX_TALL = 16_000f
+    }
+}
 
 data class Page(
     val id: Long,
@@ -132,14 +151,12 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
         if (pageDir.list().orEmpty().any { "unreadable" in it }) return
         val used = HashSet(keep)
         for (page in entries.values.flatMap { it.pages }) {
-            val file = pageFile(page.id)
-            if (!file.exists()) continue
-            val journal = Journal(file)
-            journal.load()
-            journal.texts.values.forEach { box -> box.picture?.let { used += it.file } }
-            journal.close()
+            // Only looked at, never loaded: loading may replace a file that is open elsewhere.
+            val journal = Journal(pageFile(page.id))
+            if (!journal.isKnown()) return
+            val texts = runCatching { journal.peekTexts() }.getOrNull() ?: return
+            texts.forEach { box -> box.picture?.let { used += it.file } }
         }
-        if (pageDir.list().orEmpty().any { "unreadable" in it }) return
         files.filter { it.name !in used }.forEach { it.delete() }
     }
 
@@ -147,6 +164,11 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
     fun viewFile(doc: Long) = File(pdfDir, "$doc.view.pdf")
 
     @Synchronized fun password(doc: Long): String? = passwords[doc]
+
+    @Synchronized fun setPassword(doc: Long, password: String) {
+        passwords[doc] = password
+        save()
+    }
 
     /** Whether any protected PDF's password is stored, and so would go into a backup. */
     @Synchronized fun hasPasswords() = passwords.isNotEmpty()
@@ -166,7 +188,7 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
     ): Entry {
         if (!password.isNullOrEmpty()) passwords[doc] = password
         val pages = sizes.mapIndexed { i, (w, h) ->
-            Page(nextId++, Paper.PLAIN, PageSize.A4, pdf = PdfRef(doc, i, w, h))
+            Page(nextId++, Paper.PLAIN, PageSize.A4, pdf = PdfRef(doc, i, w, h).sane())
         }
         return add(Entry(nextId++, parent, name, false, clock(), 0, pages.toMutableList()))
     }
@@ -176,7 +198,7 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
         val made = pages.map { (pdf, bookmarked) ->
             val bookmark = if (bookmarked) "" else null
             if (pdf == null) Page(nextId++, paper, PageSize.NOTABILITY, bookmark)
-            else Page(nextId++, Paper.PLAIN, PageSize.A4, bookmark, pdf)
+            else Page(nextId++, Paper.PLAIN, PageSize.A4, bookmark, pdf.sane())
         }
         return add(Entry(nextId++, parent, name, false, clock(), 0, made.toMutableList()))
     }
@@ -286,27 +308,32 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
 
     /**
      * Copies [ids] of [from], with everything in them, into [parent] here, files
-     * and all. Without [ids], everything not in Recently deleted. Returns how many
-     * notebooks arrived.
+     * and all. Without [ids], everything not in Recently deleted. [shared] leaves out
+     * what is the owner's alone: pins and PDF passwords. Returns how many notebooks
+     * arrived. If anything fails, nothing has changed.
      */
-    @Synchronized fun merge(from: Library, parent: Long, ids: List<Long>? = null): Int {
+    @Synchronized fun merge(from: Library, parent: Long, ids: List<Long>? = null, shared: Boolean = false): Int {
         val documents = HashMap<Long, Long>()
-        var books = 0
-        fun bring(source: Entry, into: Long) {
-            val entry = Entry(nextId++, into, source.name, source.isFolder, source.modified, source.cover)
+        val brought = mutableListOf<Entry>()
+        fun bring(source: Entry, into: Long, depth: Int) {
+            if (depth > MAX_DEPTH) throw IOException("folders nested too deeply")
+            val entry = Entry(
+                nextId++, into, source.name, source.isFolder, source.modified, source.cover, pinned = source.pinned && !shared,
+            )
+            brought += entry
             var last = 0L
             source.pages.forEach { page ->
                 val pdf = page.pdf?.let { ref ->
-                    val doc = documents.getOrPut(ref.doc) {
-                        val doc = nextId++
+                    val doc = documents[ref.doc] ?: nextId++.also { doc ->
+                        documents[ref.doc] = doc
                         copyFile(from.pdfFile(ref.doc), pdfFile(doc))
                         copyFile(from.viewFile(ref.doc), viewFile(doc))
-                        from.password(ref.doc)?.let { passwords[doc] = it }
-                        doc
+                        if (!shared) from.password(ref.doc)?.let { passwords[doc] = it }
                     }
                     ref.copy(doc = doc)
                 }
                 val copy = page.copy(id = nextId++, pdf = pdf)
+                entry.pages += copy
                 val file = from.pageFile(page.id)
                 copyFile(file, pageFile(copy.id))
                 // Pictures are named after their contents, so one of the same name is the same.
@@ -314,21 +341,42 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
                     box.picture?.let { if (!imageFile(it.file).exists()) copyFile(from.imageFile(it.file), imageFile(it.file)) }
                 }
                 if (page.id == source.lastPage) last = copy.id
-                entry.pages += copy
             }
             entry.lastPage = last
-            entries[entry.id] = entry
-            if (!entry.isFolder) books++
-            from.children(source.id).forEach { bring(it, entry.id) }
+            from.children(source.id).forEach { bring(it, entry.id, depth + 1) }
         }
         val roots = ids?.mapNotNull { from.get(it) } ?: from.children(ROOT)
-        roots.forEach { bring(it, parent) }
-        save()
-        return books
+        try {
+            roots.forEach { bring(it, parent, 1) }
+            brought.forEach { entries[it.id] = it }
+            save()
+        } catch (e: Throwable) {
+            brought.forEach { entry ->
+                entries.remove(entry.id)
+                entry.pages.forEach { deletePageFiles(it.id) }
+            }
+            documents.values.forEach {
+                passwords.remove(it)
+                pdfFile(it).delete()
+                viewFile(it).delete()
+            }
+            // Pictures may be shown elsewhere too, so those wait for the next start.
+            runCatching { wantSweep() }
+            throw e
+        }
+        return brought.count { !it.isFolder }
     }
 
+    /** Renamed only once whole: a picture cut short would pass for the real one next time. */
     private fun copyFile(from: File, to: File) {
-        if (from.isFile) from.copyTo(to, overwrite = true)
+        if (!from.isFile) return
+        val part = File(to.path + ".part")
+        try {
+            from.copyTo(part, overwrite = true)
+            Files.move(part.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        } finally {
+            part.delete()
+        }
     }
 
     /** Copies a notebook or folder and everything in it. */
@@ -506,23 +554,25 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
             if (crc(body) != expected) return false
             val d = DataInputStream(body.inputStream())
             val next = d.readLong()
-            val loaded = List(d.readInt()) {
+            val loaded = List(d.count()) {
                 val entry = Entry(d.readLong(), d.readLong(), d.readUTF(), d.readBoolean(), d.readLong(),
                     d.readInt(), deleted = d.readLong(), lastPage = d.readLong())
-                repeat(d.readInt()) {
+                // The top level is 0, so an item with that number would hold itself.
+                if (entry.id <= ROOT) throw IOException("bad id ${entry.id}")
+                repeat(d.count()) {
                     val pageId = d.readLong()
                     val paper = Paper.entries[d.readByte().toInt()]
                     val size = PageSize.entries[d.readByte().toInt()]
                     val bookmark = if (v2 && d.readBoolean()) d.readUTF() else null
                     val pdf = if (v2 && d.readBoolean()) {
-                        PdfRef(d.readLong(), d.readInt(), d.readFloat(), d.readFloat())
+                        PdfRef(d.readLong(), d.readInt(), d.readFloat(), d.readFloat()).sane()
                     } else null
                     entry.pages += Page(pageId, paper, size, bookmark, pdf)
                 }
                 entry
             }
-            val secrets = if (v2) List(d.readInt()) { d.readLong() to d.readUTF() } else emptyList()
-            if (v2 && d.available() > 0) List(d.readInt()) { d.readLong() }.forEach { id -> loaded.find { it.id == id }?.pinned = true }
+            val secrets = if (v2) List(d.count()) { d.readLong() to d.readUTF() } else emptyList()
+            if (v2 && d.available() > 0) List(d.count()) { d.readLong() }.forEach { id -> loaded.find { it.id == id }?.pinned = true }
             loaded.forEach { entries[it.id] = it }
             passwords.putAll(secrets)
             nextId = next
@@ -536,10 +586,19 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
         }
     }
 
+    /** How many things follow, which can never be more than the bytes left to read. */
+    private fun DataInputStream.count(): Int {
+        val n = readInt()
+        if (n < 0 || n > available()) throw IOException("bad count $n")
+        return n
+    }
+
     private fun crc(bytes: ByteArray) = CRC32().apply { update(bytes) }.value.toInt()
 
     private companion object {
         const val MAGIC = 0x524E4C32 // "RNL2"
         const val MAGIC_V1 = 0x524E4C31 // "RNL1"
+        /** Folders within folders in a file being brought in; a made-up one could go on for ever. */
+        const val MAX_DEPTH = 200
     }
 }

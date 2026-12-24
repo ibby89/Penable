@@ -55,7 +55,10 @@ object Store {
                 Log.i("Penable", "converted ${strokes.size} strokes: $before to ${page.length()} bytes")
             }
         }
-        disk.execute { library.purgeExpired() }
+        disk.execute {
+            // Tidying up must never stop the app from starting.
+            runCatching { library.purgeExpired() }.onFailure { Log.e("Penable", "not tidied", it) }
+        }
     }
 
     /** Runs [work] on the one thread that writes, between saves. */
@@ -87,10 +90,12 @@ object Store {
         read(page, shaping) { content ->
             // Shaping is the slow part and each stroke is independent: use every core.
             val items = content?.let { c ->
-                PageItems(
-                    c.strokes.parallelStream().map { it.toItem() }.collect(Collectors.toList()),
-                    c.texts.map { TextItem(it) },
-                )
+                runCatching {
+                    PageItems(
+                        c.strokes.parallelStream().map { it.toItem() }.collect(Collectors.toList()),
+                        c.texts.map { TextItem(it) },
+                    )
+                }.onFailure { Log.e("Penable", "page not shaped", it) }.getOrNull()
             }
             ui.post { done(items) }
         }

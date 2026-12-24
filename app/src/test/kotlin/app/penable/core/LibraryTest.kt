@@ -8,6 +8,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -225,5 +226,91 @@ class LibraryTest {
         val l = open()
         assertEquals(listOf(Page(2, Paper.RULED, PageSize.A4)), l.get(1)!!.pages)
         assertTrue(File(folder.root, "library.rnl.v1").exists())
+    }
+
+    /** An index as a hand-made file could hold it: folders given as id and parent. */
+    private fun crafted(folders: List<Pair<Long, Long>>, count: Int = folders.size): Library {
+        val body = java.io.ByteArrayOutputStream()
+        java.io.DataOutputStream(body).apply {
+            writeLong(1_000_000)
+            writeInt(count)
+            for ((id, parent) in folders) {
+                writeLong(id); writeLong(parent); writeUTF("f$id"); writeBoolean(true)
+                writeLong(0); writeInt(0); writeLong(0); writeLong(0); writeInt(0)
+            }
+            writeInt(0)
+        }
+        val bytes = body.toByteArray()
+        val crc = java.util.zip.CRC32().apply { update(bytes) }.value.toInt()
+        val dir = folder.newFolder()
+        File(dir, "library.rnl").writeBytes(java.nio.ByteBuffer.allocate(8 + bytes.size).putInt(0x524E4C32).putInt(crc).put(bytes).array())
+        return Library(dir)
+    }
+
+    @Test fun craftedIndexesAreRefused() {
+        assertEquals(1, crafted(listOf(5L to 0L)).all().size)
+        assertTrue(crafted(listOf(0L to 0L, 5L to 0L)).all().isEmpty())
+        assertTrue(crafted(listOf(5L to 0L), count = Int.MAX_VALUE).all().isEmpty())
+    }
+
+    @Test fun mergeThatFailsLeavesNothingBehind() {
+        val lib = open()
+        lib.book(name = "mine")
+        val before = lib.all().map { it.name }
+        val deep = crafted((1L..5000L).map { it to it - 1 })
+        assertThrows(java.io.IOException::class.java) { lib.merge(deep, ROOT) }
+
+        val source = Library(folder.newFolder())
+        val doc = source.newDocument()
+        source.pdfFile(doc).writeText("%PDF")
+        source.createPdfNotebook(ROOT, "a", doc, listOf(100f to 200f), "secret")
+        val bad = source.createNotebook(ROOT, "b", 0, Paper.RULED, PageSize.A4)
+        source.createNotebook(ROOT, "c", 0, Paper.RULED, PageSize.A4)
+        // A journal whose one record passes its checksum and is no text box.
+        val payload = byteArrayOf(6, 1, 1, 0, 1)
+        val crc = java.util.zip.CRC32().apply { update(payload) }.value.toInt()
+        source.pageFile(bad.pages[0].id).writeBytes(
+            java.nio.ByteBuffer.allocate(12 + payload.size).putInt(0x524E4A32).putInt(payload.size).putInt(crc).put(payload).array(),
+        )
+        val files = { listOf("pages", "pdf").flatMap { File(folder.root, it).list().orEmpty().toList() }.toSet() }
+        val held = files()
+        assertThrows(Exception::class.java) { lib.merge(source, ROOT) }
+        assertEquals(before, lib.all().map { it.name })
+        assertEquals(before, open().all().map { it.name })
+        assertEquals(held, files())
+        assertFalse(lib.hasPasswords())
+    }
+
+    @Test fun restoringKeepsPinsAndPasswordsButSharingDoesNot() {
+        val source = Library(folder.newFolder())
+        val doc = source.newDocument()
+        source.pdfFile(doc).writeText("%PDF")
+        val book = source.createPdfNotebook(ROOT, "a", doc, listOf(100f to 200f), "secret")
+        source.pin(book.id, true)
+        val restored = Library(folder.newFolder()).apply { merge(source, ROOT) }
+        assertTrue(restored.children(ROOT).single().pinned)
+        assertTrue(restored.hasPasswords())
+        val shared = Library(folder.newFolder()).apply { merge(source, ROOT, listOf(book.id), shared = true) }
+        assertFalse(shared.children(ROOT).single().pinned)
+        assertFalse(shared.hasPasswords())
+    }
+
+    @Test fun impossiblePageSizesBecomeA4() {
+        val lib = open()
+        val sizes = listOf(0f to 800f, 100f to -1f, Float.NaN to 5f, 100f to Float.POSITIVE_INFINITY, 226f to 2835f)
+        val pages = lib.createPdfNotebook(ROOT, "p", lib.newDocument(), sizes).pages
+        assertEquals(List(4) { 595f to 842f } + (226f to 2835f), pages.map { it.width to it.height })
+        assertEquals(pages, open().all().single().pages)
+    }
+
+    @Test fun picturesOfLongPagesStaySmallEnoughToDraw() {
+        fun bytes(w: Float, h: Float): Long {
+            val across = PdfRef(1, 0, w, h).pixelsAcross(1700)
+            return across * Math.ceil((h * (across / w)).toDouble()).toLong() * 4
+        }
+        assertEquals(1700, PdfRef(1, 0, 595f, 842f).pixelsAcross(1700))
+        for ((w, h) in listOf(226f to 2835f, 100f to 14_400f, 3f to 200_000f, 200_000f to 3f)) {
+            assertTrue("$w x $h", bytes(w, h) in 1..60_000_000)
+        }
     }
 }

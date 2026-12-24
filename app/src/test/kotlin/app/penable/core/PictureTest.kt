@@ -68,4 +68,30 @@ class PictureTest {
         library.destroy(copy.id)
         assertFalse(used.exists())
     }
+
+    @Test fun sweepingLeavesOpenPagesAlone() {
+        val library = Library(folder.root)
+        val page = library.createNotebook(ROOT, "a", 0, Paper.PLAIN, PageSize.A4).pages[0]
+        library.imageFile("unused.jpg").writeText("x")
+        fun stroke(id: Long) = StrokeData(id, Tool.PEN, 0, 1f, FloatArray(STRIDE))
+        val open = Journal(library.pageFile(page.id)).apply { load() }
+        // Enough taken away that loading the page would write it afresh.
+        val many = (1L..300L).map { stroke(it) }
+        open.append(Edit(many, emptyList()))
+        open.append(Edit(emptyList(), many))
+        library.sweepImages()
+        assertFalse(library.imageFile("unused.jpg").exists())
+        open.append(Edit(listOf(stroke(999)), emptyList()))
+        open.close()
+        assertEquals(setOf(999L), Journal(library.pageFile(page.id)).load().keys.toSet())
+    }
+
+    @Test fun picturesStayWhenAPageCannotBeRead() {
+        val library = Library(folder.root)
+        val page = library.createNotebook(ROOT, "a", 0, Paper.PLAIN, PageSize.A4).pages[0]
+        val picture = library.imageFile("a.jpg").apply { writeText("x") }
+        library.pageFile(page.id).writeText("from the future")
+        library.sweepImages()
+        assertTrue(picture.exists())
+    }
 }

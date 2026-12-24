@@ -47,7 +47,7 @@ object Backups {
         staging.mkdirs()
         val files = Store.onDisk {
             if (ids != null) {
-                Library(staging).merge(Store.library, ROOT, ids)
+                Library(staging).merge(Store.library, ROOT, ids, shared = true)
                 Backup.filesOf(staging)
             } else {
                 Backup.filesOf(context.filesDir).map { (name, file) ->
@@ -105,8 +105,8 @@ object Backups {
 
     /**
      * Brings the notebooks in [from] into [parent], or into a new folder named
-     * [folder]. With [replace], what is here goes to Recently deleted first.
-     * Nothing changes unless the whole file reads well.
+     * [folder]. With [replace], what was here then goes to Recently deleted.
+     * Nothing changes unless all of it arrives.
      */
     fun read(
         context: Context, from: Uri, password: String?, parent: Long, folder: String?, replace: Boolean,
@@ -123,9 +123,15 @@ object Backups {
                 if (source.all().isEmpty()) Restored.FAILED else {
                     Store.onDisk {
                         val library = Store.library
-                        if (replace) library.children(ROOT).forEach { library.delete(it.id) }
+                        val old = if (replace) library.children(ROOT) else emptyList()
                         val into = if (folder == null) parent else library.createFolder(parent, folder).id
-                        library.merge(source, into)
+                        try {
+                            library.merge(source, into)
+                        } catch (e: Throwable) {
+                            if (folder != null) library.destroy(into)
+                            throw e
+                        }
+                        old.forEach { library.delete(it.id) }
                     }
                     Restored.DONE
                 }
@@ -155,16 +161,24 @@ object Backups {
             if (now - last < DAY || Store.library.lastModified() <= last) return@execute
             runCatching {
                 val resolver = app.contentResolver
+                // Android may stop the app part way. What that left would count as a good backup.
+                prefs.getString("unfinished", null)?.let {
+                    runCatching { DocumentsContract.deleteDocument(resolver, Uri.parse(it)) }
+                        .onFailure { e -> Log.w("Penable", "unfinished backup not deleted: $e") }
+                    prefs.edit().remove("unfinished").commit()
+                }
                 val folder = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
                 val name = AUTO + SimpleDateFormat("yyyy-MM-dd HHmm", Locale.US).format(Date(now)) + NOTES_SUFFIX
                 val to = DocumentsContract.createDocument(resolver, folder, NOTES_TYPE, name)!!
+                prefs.edit().putString("unfinished", to.toString()).commit()
                 try {
                     writeNow(app, to, null, prefs.getString("password", null))
                 } catch (e: Exception) {
                     DocumentsContract.deleteDocument(resolver, to)
+                    prefs.edit().remove("unfinished").apply()
                     throw e
                 }
-                prefs.edit().putLong("autoLast", now).putBoolean("autoFailed", false).apply()
+                prefs.edit().putLong("autoLast", now).putBoolean("autoFailed", false).remove("unfinished").commit()
                 noted(app)
                 prune(app, tree, prefs.getInt("keep", 5))
             }.onFailure {

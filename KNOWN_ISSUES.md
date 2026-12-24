@@ -17,6 +17,8 @@ To be revisited once the main milestones are done, unless marked otherwise.
 - Some PDFs (for example from Android's PDF writer with some Arabic fonts) do not
   record every letter, so words in them can be missed.
 - Protected PDFs can only be shared flattened.
+- A shared notebook leaves out the passwords of its protected PDFs; Penable asks for them on
+  opening. Version 0.0.3 and older cannot ask, and show those pages blank.
 - A PDF with annotations from another app is stored twice (original and display copy).
 - Files over 100 MB are untested.
 - Pen lift on a 3,000-stroke page is about 9 ms at the 90th percentile (budget 8.3 ms).

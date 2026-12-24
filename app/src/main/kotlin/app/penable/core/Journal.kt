@@ -95,6 +95,10 @@ class Journal(private val file: File) {
         return strokes
     }
 
+    /** False for a file in a format this version does not have. */
+    fun isKnown() = file.length() < 4 ||
+        DataInputStream(file.inputStream()).use { it.readInt() }.let { it == MAGIC || it == MAGIC_V1 }
+
     /**
      * Only the typed boxes, without unpacking any ink and without changing the
      * file: quick enough to search every page of every notebook.

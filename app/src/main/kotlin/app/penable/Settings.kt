@@ -317,7 +317,12 @@ class SettingsActivity : Activity() {
         row(R.string.back_up_now, R.string.back_up_hint, lastBackup()) { backUp() }
         val auto = backup.getBoolean("auto", false)
         val tree = backup.getString("tree", null)
-        toggle(R.string.auto_backup, if (backup.getBoolean("autoFailed", false)) R.string.auto_failed else R.string.auto_hint, auto) {
+        val hint = when {
+            backup.getBoolean("autoFailed", false) -> R.string.auto_failed
+            exposesPasswords() -> R.string.pdf_passwords_warning
+            else -> R.string.auto_hint
+        }
+        toggle(R.string.auto_backup, hint, auto) {
             backup.edit().putBoolean("auto", it).apply()
             if (it && tree == null) pickFolder()
         }
@@ -344,6 +349,10 @@ class SettingsActivity : Activity() {
         }
     }
 
+    /** Whether a backup would carry the passwords of protected PDFs in the clear. */
+    private fun exposesPasswords() =
+        backup.getString("password", null).isNullOrEmpty() && Store.library.hasPasswords()
+
     private fun lastBackup(): String {
         val last = backup.getLong("last", 0)
         return if (last == 0L) getString(R.string.never)
@@ -360,8 +369,7 @@ class SettingsActivity : Activity() {
                 CREATE_BACKUP,
             )
         }
-        // The file would carry the passwords of protected PDFs in the clear.
-        if (backup.getString("password", null).isNullOrEmpty() && Store.library.hasPasswords()) {
+        if (exposesPasswords()) {
             AlertDialog.Builder(this)
                 .setMessage(R.string.pdf_passwords_warning)
                 .setPositiveButton(R.string.back_up_anyway) { _, _ -> pick() }

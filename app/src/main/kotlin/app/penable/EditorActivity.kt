@@ -132,6 +132,8 @@ class EditorActivity : Activity() {
         intent.getStringExtra(EXTRA_QUERY)?.let { query -> canvas.post { openSearch(query) } }
         getSharedPreferences("library", MODE_PRIVATE).edit().putLong("open", notebook).apply()
         NotabilityImport.firstOpening(this, notebook)
+        book.pages.mapNotNull { it.pdf?.doc }.distinct().filter { Store.library.password(it) == null }
+            .forEach { doc -> unlockPdf(this, doc) { if (!isDestroyed) recreate() } }
     }
 
     /** A picture dragged in from another app. */

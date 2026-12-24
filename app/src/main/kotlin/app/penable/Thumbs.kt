@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.util.LruCache
 import android.widget.ImageView
 import app.penable.core.Page
@@ -30,25 +31,29 @@ object Thumbs {
         if (cache.get(key) != null) return
         Store.read(page.id, painter) { content ->
             if (content == null || view.tag != key) return@read
-            val scale = width / page.width
-            val height = maxOf(1, (page.height * scale).toInt())
-            // PDF pages can only be painted into this format.
-            val format = if (page.pdf != null) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
-            val bitmap = Bitmap.createBitmap(width, height, format)
-            val canvas = Canvas(bitmap)
-            val ref = page.pdf
-            if (ref != null) {
-                Pdf.render(ref, bitmap, Matrix().apply { setScale(scale, scale) })
-                canvas.scale(scale, scale)
-            } else {
-                canvas.scale(scale, scale)
-                PaperDrawing().draw(canvas, page)
-            }
-            paintPage(canvas, content.texts.map { TextItem(it) }, content.strokes.map { it.toItem() })
-            ui.post {
-                cache.put(key, bitmap)
-                if (view.tag == key) view.setImageBitmap(bitmap)
-            }
+            // One page that cannot be drawn must not stop the library from opening.
+            runCatching { paint(page, content, width) }.onSuccess { bitmap ->
+                ui.post {
+                    cache.put(key, bitmap)
+                    if (view.tag == key) view.setImageBitmap(bitmap)
+                }
+            }.onFailure { Log.e("Penable", "no picture of page ${page.id}", it) }
         }
+    }
+
+    private fun paint(page: Page, content: PageContent, width: Int): Bitmap {
+        val scale = width / page.width
+        // Only the top of an extremely long page.
+        val height = (page.height * scale).toInt().coerceIn(1, width * 20)
+        // PDF pages can only be painted into this format.
+        val format = if (page.pdf != null) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
+        val bitmap = Bitmap.createBitmap(width, height, format)
+        val canvas = Canvas(bitmap)
+        val ref = page.pdf
+        if (ref != null) check(Pdf.render(ref, bitmap, Matrix().apply { setScale(scale, scale) })) { "PDF not read" }
+        canvas.scale(scale, scale)
+        if (ref == null) PaperDrawing().draw(canvas, page)
+        paintPage(canvas, content.texts.map { TextItem(it) }, content.strokes.map { it.toItem() })
+        return bitmap
     }
 }

@@ -38,9 +38,10 @@ class PdfLayer(private val onReady: () -> Unit) {
         wanted = refs
         pages.keys.retainAll(refs)
         sharp.keys.retainAll(refs)
-        val pixels = minOf(width, MAX_WIDTH)
+        if (width <= 0) return
         for (ref in refs) {
-            if (pixels <= 0 || pages[ref]?.width == pixels || !asked.add(ref)) continue
+            val pixels = ref.pixelsAcross(minOf(width, MAX_WIDTH))
+            if (pages[ref]?.width == pixels || !asked.add(ref)) continue
             painter.execute {
                 val scale = pixels / ref.width
                 val bitmap = Bitmap.createBitmap(pixels, ceil(ref.height * scale).toInt(), Bitmap.Config.ARGB_8888)

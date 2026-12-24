@@ -186,6 +186,25 @@ object Pdf {
     }.onFailure { Log.e("Penable", "page ${ref.index} not rendered", it) }.isSuccess
 }
 
+/**
+ * Asks for the password of a protected PDF that came without it, as in a notebook
+ * someone shared, and calls [done] once it is known. Does nothing if none is needed.
+ */
+fun unlockPdf(activity: Activity, doc: Long, typed: String? = null, done: () -> Unit) {
+    // Older Android cannot open protected files at all.
+    if (Build.VERSION.SDK_INT < 35) return
+    PdfImport.io.execute {
+        val error = runCatching { Pdf.load(Store.library.pdfFile(doc), typed).close() }.exceptionOrNull()
+        activity.runOnUiThread {
+            if (activity.isDestroyed) return@runOnUiThread
+            if (error is SecurityException) {
+                val message = if (typed == null) R.string.password_needed else R.string.wrong_password
+                askPassword(activity, R.string.password, message) { if (it != null) unlockPdf(activity, doc, it, done) }
+            } else if (error == null && typed != null) Store.change({ setPassword(doc, typed) }, done)
+        }
+    }
+}
+
 /** Copies PDFs in and makes a notebook of each, asking for a password where needed. */
 class PdfImport(private val activity: Activity, private val parent: Long, private val done: (Long?) -> Unit) {
     private val ui = Handler(Looper.getMainLooper())
@@ -348,7 +367,7 @@ class PdfImport(private val activity: Activity, private val parent: Long, privat
         run(rest)
     }
 
-    private companion object {
-        val io = Executors.newSingleThreadExecutor()
+    companion object {
+        internal val io = Executors.newSingleThreadExecutor()
     }
 }
