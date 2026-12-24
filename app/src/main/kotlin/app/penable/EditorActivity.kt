@@ -130,7 +130,9 @@ class EditorActivity : Activity() {
         val asked = intent.getLongExtra(EXTRA_PAGE, 0)
         canvas.setPages(book.pages.toList(), if (book.pages.any { it.id == asked }) asked else book.lastPage)
         intent.getStringExtra(EXTRA_QUERY)?.let { query -> canvas.post { openSearch(query) } }
-        getSharedPreferences("library", MODE_PRIVATE).edit().putLong("open", notebook).apply()
+        val prefs = getSharedPreferences("library", MODE_PRIVATE)
+        prefs.edit().putLong("open", notebook)
+            .putString("opened", (listOf(notebook) + prefs.opened()).distinct().take(RECENT).joinToString(",")).apply()
         NotabilityImport.firstOpening(this, notebook)
         book.pages.mapNotNull { it.pdf?.doc }.distinct().filter { Store.library.password(it) == null }
             .forEach { doc -> unlockPdf(this, doc) { if (!isDestroyed) recreate() } }
@@ -847,10 +849,7 @@ class EditorActivity : Activity() {
             }
             Swipe.COLOUR -> {
                 if (!drawing || tool == Tool.ERASER) return
-                val colors = toolState.colors
-                val next = colors[Math.floorMod(colors.indexOfFirst { it.first == toolState.color } + by, colors.size)]
-                toolState.color = next.first
-                getString(next.second)
+                nextColour(by)
             }
             Swipe.SIZE -> {
                 if (!drawing) return
@@ -861,6 +860,14 @@ class EditorActivity : Activity() {
             }
         }
         announce(said)
+    }
+
+    /** Moves [by] places along the tool's colours and returns the new one's name. */
+    private fun nextColour(by: Int): String {
+        val colors = toolState.colors
+        val next = colors[Math.floorMod(colors.indexOfFirst { it.first == toolState.color } + by, colors.size)]
+        toolState.color = next.first
+        return getString(next.second)
     }
 
     /** Shows what the pencil just changed. */
@@ -893,10 +900,7 @@ class EditorActivity : Activity() {
             PencilTap.TOOL -> switchTool(previousTool)
             PencilTap.COLOUR -> {
                 if (tool != Tool.PEN && tool != Tool.HIGHLIGHTER && tool != Tool.SHAPE) return
-                val colors = toolState.colors
-                val next = colors[Math.floorMod(colors.indexOfFirst { it.first == toolState.color } + 1, colors.size)]
-                toolState.color = next.first
-                announce(getString(next.second))
+                announce(nextColour(1))
             }
         }
         popup?.dismiss()

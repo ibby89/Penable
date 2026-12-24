@@ -23,6 +23,8 @@ import kotlin.math.hypot
 
 private const val MIN_WIDTH = 60f // points
 private const val NEW_WIDTH = 300f
+/** How long typing pauses before what is typed so far is saved. */
+private const val DRAFT_AFTER_MS = 2000L
 
 /**
  * Making and editing text boxes. Selecting, moving, resizing and turning them is
@@ -44,6 +46,9 @@ class TextTool(private val canvas: CanvasView) {
         private set
     private var editing: Sheet? = null
     private var original: TextItem? = null
+    /** What is saved of the box being typed in, in case the app is stopped before it is closed. */
+    private var draft: TextBox? = null
+    private val saveDraft = Runnable { saveDraft() }
 
     /** A tap with the Text tool on something already on the page selects it. */
     var selectAt: (Float, Float) -> Boolean = { _, _ -> false }
@@ -255,7 +260,11 @@ class TextTool(private val canvas: CanvasView) {
         editor = e
         editing = sheet
         original = from
-        e.onState = { onState(e.state()) }
+        e.onState = {
+            onState(e.state())
+            e.removeCallbacks(saveDraft)
+            e.postDelayed(saveDraft, DRAFT_AFTER_MS)
+        }
         e.onCaret = { canvas.showCaret() }
         canvas.addView(e, fromLeft())
         layout()
@@ -263,26 +272,49 @@ class TextTool(private val canvas: CanvasView) {
         onState(e.state())
     }
 
+    private fun isBlank(box: TextBox) =
+        box.text.all { it.isWhitespace() || it == app.penable.core.LRM || it == app.penable.core.RLM }
+
+    /** Straight to the page's file, taking the place of the box as it was. Undo knows only the finished box. */
+    private fun saveDraft() {
+        val now = editor?.result() ?: return
+        val page = editing?.page?.id ?: return
+        val old = original?.box
+        val before = draft ?: old
+        if (isBlank(now) || before != null && now == before.copy(id = now.id, order = now.order)) return
+        val id = draft?.id ?: canvas.newId()
+        val next = now.copy(id = id, order = old?.order ?: id)
+        Store.save(Edit(emptyList(), emptyList(), page, listOf(next), listOfNotNull(old.takeIf { draft == null })))
+        draft = next
+    }
+
     /** Ends editing and keeps what was typed. A box left empty is removed. */
     fun commit() {
         val e = editor ?: return
         val sheet = editing ?: return
         val old = original
+        val saved = draft
+        e.removeCallbacks(saveDraft)
         editor = null
         editing = null
         original = null
+        draft = null
         val now = e.result()
         e.hideKeyboard()
         canvas.removeView(e)
         canvas.keyboardClosed()
-        val blank = now.text.all { it.isWhitespace() || it == app.penable.core.LRM || it == app.penable.core.RLM }
+        val blank = isBlank(now)
+        // Nothing takes the draft's place, so the file goes back to how it was.
+        if (saved != null && (blank || now == old?.box)) {
+            Store.save(Edit(emptyList(), emptyList(), sheet.page.id, listOfNotNull(old?.box), listOf(saved)))
+        }
         when {
             blank -> if (old != null) {
                 canvas.edited(Edit(emptyList(), emptyList(), sheet.page.id, removedText = listOf(old.box)))
             }
             old != null && now == old.box -> show(sheet, old)
             else -> {
-                val id = canvas.newId()
+                val id = saved?.id ?: canvas.newId()
                 val item = TextItem(now.copy(id = id, order = old?.box?.order ?: id))
                 show(sheet, item)
                 canvas.edited(

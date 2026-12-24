@@ -25,6 +25,9 @@ import app.penable.core.Page
 import app.penable.core.pdf.Contents
 import app.penable.core.pdf.PdfFile
 
+/** The narrowest a page is shown. */
+private const val PAGE_DP = 156
+
 /**
  * Every page of a notebook. Tap to open. Long press selects, then taps add and
  * remove pages; dragging a selected page onto another moves the selection there.
@@ -48,8 +51,9 @@ class PagesActivity : Activity() {
     private lateinit var contentsList: ListView
     private var tab = Tab.PAGES
     private lateinit var tabs: LinearLayout
-    private lateinit var list: ListView
     private lateinit var empty: TextView
+    /** The pages the grid shows: all of them, or those bookmarked. */
+    private var shown = listOf<Page>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,24 +64,26 @@ class PagesActivity : Activity() {
 
         bar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), 0, dp(12), 0)
+            setPadding(dp(8), 0, dp(12), 0)
         }
         grid = GridView(this).apply {
-            columnWidth = dp(150)
+            columnWidth = dp(PAGE_DP)
             numColumns = GridView.AUTO_FIT
             horizontalSpacing = dp(16)
             verticalSpacing = dp(16)
-            setPadding(dp(24), dp(12), dp(24), dp(24))
+            setPadding(dp(24), dp(12), dp(24), dp(96))
             clipToPadding = false
             selector = rounded(0, 0)
             adapter = PageAdapter()
         }
         actions = HorizontalScrollView(this).apply {
-            isFillViewport = true
-            setBackgroundColor(SURFACE)
+            background = rounded(SURFACE, 28, LINE)
+            elevation = dp(6).toFloat()
+            isHorizontalScrollBarEnabled = false
             addView(
                 LinearLayout(context).apply {
                     gravity = Gravity.CENTER
+                    setPadding(dp(8), 0, dp(8), 0)
                     single += action(R.string.insert_before) { insert(0) }
                     single += action(R.string.insert_after) { insert(1) }
                     action(R.string.duplicate) { duplicate() }
@@ -87,11 +93,7 @@ class PagesActivity : Activity() {
             )
             visibility = View.GONE
         }
-        tabs = LinearLayout(this).apply { setPadding(dp(20), dp(4), dp(20), dp(4)) }
-        list = ListView(this).apply {
-            adapter = BookmarkAdapter()
-            visibility = View.GONE
-        }
+        tabs = LinearLayout(this).apply { setPadding(dp(24), dp(4), dp(24), dp(4)) }
         empty = text(getString(R.string.no_bookmarks), 15f, MUTED).apply {
             gravity = Gravity.CENTER
             setPadding(dp(32), dp(48), dp(32), 0)
@@ -107,13 +109,19 @@ class PagesActivity : Activity() {
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setBackgroundColor(CHROME)
-                addView(bar, -1, dp(56))
+                addView(bar, LinearLayout.LayoutParams(-1, dp(56)).apply { setMargins(dp(12), dp(8), dp(12), dp(4)) })
                 addView(tabs, -1, dp(52))
-                addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
-                addView(contentsList, LinearLayout.LayoutParams(-1, 0, 1f))
-                addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
-                addView(empty, LinearLayout.LayoutParams(-1, 0, 1f))
-                addView(actions, -1, dp(64))
+                addView(
+                    FrameLayout(context).apply {
+                        addView(grid)
+                        addView(contentsList)
+                        addView(empty)
+                        // Over the pages, so that they stay where they are when it comes.
+                        addView(actions, FrameLayout.LayoutParams(-2, dp(56), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+                            .apply { setMargins(dp(16), 0, dp(16), dp(20)) })
+                    },
+                    LinearLayout.LayoutParams(-1, 0, 1f),
+                )
                 fitSystemBars(this@PagesActivity)
             },
         )
@@ -146,7 +154,8 @@ class PagesActivity : Activity() {
     private fun showBar() {
         val picking = selected.isNotEmpty()
         bar.removeAllViews()
-                bar.addView(
+        bar.background = if (picking) rounded(TINT, 16) else null
+        bar.addView(
             if (picking) button(R.drawable.ic_close, R.string.cancel) { clear() }
             else button(R.drawable.ic_back, R.string.back) { finish() },
             dp(48), dp(48),
@@ -154,13 +163,21 @@ class PagesActivity : Activity() {
         val title = if (picking) getString(R.string.selected_count, selected.size)
         else Store.library.get(notebook)?.name.orEmpty()
         bar.addView(
-            text(title, if (picking) 18f else 20f, bold = true).apply { maxLines = 1 },
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(8), 0, dp(8), 0)
+                addView(text(title, if (picking) 18f else 22f, bold = true).apply {
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+                if (!picking) addView(text(resources.getQuantityString(R.plurals.pages, pages.size, pages.size), 13f, MUTED))
+            },
             LinearLayout.LayoutParams(0, -2, 1f),
         )
-        if (picking && selected.size < pages.size) {
+        if (picking && !selected.containsAll(shown.map { it.id })) {
             bar.addView(
                 button(R.drawable.ic_select_all, R.string.select_all) {
-                    selected += pages.map { it.id }
+                    selected += shown.map { it.id }
                     refresh()
                 },
                 dp(48), dp(48),
@@ -170,6 +187,7 @@ class PagesActivity : Activity() {
 
     private fun refresh() {
         selected.retainAll(pages.mapTo(HashSet()) { it.id })
+        shown = if (tab == Tab.BOOKMARKS) pages.filter { it.bookmark != null } else pages
         showBar()
         actions.visibility = if (selected.isEmpty()) View.GONE else View.VISIBLE
         single.forEach { it.visibility = if (selected.size == 1) View.VISIBLE else View.GONE }
@@ -177,12 +195,9 @@ class PagesActivity : Activity() {
             if (pages.any { it.id in selected && it.pdf == null }) View.VISIBLE else View.GONE
         back.set(selected.isNotEmpty())
         (grid.adapter as BaseAdapter).notifyDataSetChanged()
-        (list.adapter as BaseAdapter).notifyDataSetChanged()
-        val none = tab == Tab.BOOKMARKS && marked().isEmpty()
-        grid.visibility = if (tab == Tab.PAGES) View.VISIBLE else View.GONE
-        list.visibility = if (tab == Tab.BOOKMARKS && !none) View.VISIBLE else View.GONE
-        empty.visibility = if (none) View.VISIBLE else View.GONE
         (contentsList.adapter as BaseAdapter).notifyDataSetChanged()
+        grid.visibility = if (tab != Tab.CONTENTS) View.VISIBLE else View.GONE
+        empty.visibility = if (tab == Tab.BOOKMARKS && shown.isEmpty()) View.VISIBLE else View.GONE
         contentsList.visibility = if (tab == Tab.CONTENTS) View.VISIBLE else View.GONE
     }
 
@@ -245,7 +260,7 @@ class PagesActivity : Activity() {
             return LinearLayout(parent.context).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = dp(52)
-                setPaddingRelative(dp(24 + 20 * minOf(entry.level, 5)), dp(8), dp(24), dp(8))
+                setPaddingRelative(dp(32 + 20 * minOf(entry.level, 5)), dp(8), dp(32), dp(8))
                 addView(
                     text(entry.title, 16f, bold = entry.level == 0).apply {
                         textDirection = View.TEXT_DIRECTION_FIRST_STRONG
@@ -255,50 +270,6 @@ class PagesActivity : Activity() {
                 )
                 if (number > 0) addView(text(number.toString(), 14f, MUTED))
                 setOnClickListener { open(page) }
-            }
-        }
-    }
-
-    /** Bookmarked pages with their places in the notebook. */
-    private fun marked() = pages.withIndex().filter { it.value.bookmark != null }
-
-    private inner class BookmarkAdapter : BaseAdapter() {
-        override fun getCount() = marked().size
-        override fun getItem(position: Int) = position
-        override fun getItemId(position: Int) = position.toLong()
-
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val (index, page) = marked()[position]
-            val number = getString(R.string.page_number, index + 1)
-            val name = page.bookmark.orEmpty()
-            return LinearLayout(parent.context).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(24), dp(8), dp(12), dp(8))
-                val image = ImageView(context).apply {
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                    background = rounded(android.graphics.Color.WHITE, 4, LINE)
-                }
-                Thumbs.into(image, page, dp(48))
-                addView(image, dp(48), dp(64))
-                addView(
-                    LinearLayout(context).apply {
-                        orientation = LinearLayout.VERTICAL
-                        setPadding(dp(16), 0, dp(8), 0)
-                        addView(text(name.ifEmpty { number }, 16f).apply { maxLines = 2 })
-                        if (name.isNotEmpty()) addView(text(number, 13f, MUTED))
-                    },
-                    LinearLayout.LayoutParams(0, -2, 1f),
-                )
-                // Not focusable, so that the row itself can still be tapped.
-                addView(
-                    button(R.drawable.ic_more, R.string.rename) {
-                        editBookmark(this@PagesActivity, page.bookmark) { new ->
-                            Store.change({ bookmark(notebook, page.id, new) }) { refresh() }
-                        }
-                    }.apply { isFocusable = false },
-                    dp(48), dp(48),
-                )
-                setOnClickListener { open(page.id) }
             }
         }
     }
@@ -359,59 +330,77 @@ class PagesActivity : Activity() {
     }
 
     private inner class PageAdapter : BaseAdapter() {
-        override fun getCount() = pages.size + 1
+        // A page can be added after the last, but not among the bookmarks.
+        override fun getCount() = shown.size + if (tab == Tab.PAGES) 1 else 0
         override fun getItem(position: Int) = position
         override fun getItemId(position: Int) = position.toLong()
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val all = pages
-            val width = grid.columnWidth.coerceAtLeast(dp(150))
-            val height = dp(226)
+            val width = grid.columnWidth.coerceAtLeast(dp(PAGE_DP))
+            // The shape of A4. Other pages are fitted in.
+            val height = width * 842 / 595
             val cell = LinearLayout(parent.context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
                 isClickable = true
                 isFocusable = true
             }
-            if (position >= all.size) {
+            if (position >= shown.size) {
                 cell.addView(
-                    text(getString(R.string.add_page), 15f, CREATE).apply {
+                    text(getString(R.string.add_page), 15f, CREATE, true).apply {
                         gravity = Gravity.CENTER
-                        background = rounded(0, 12, LINE)
+                        background = rounded(0, 10, LINE)
                     },
                     width, height,
                 )
                 cell.setOnClickListener { append() }
                 return cell
             }
-            val page = all[position]
-            val image = ImageView(parent.context).apply {
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                setPadding(dp(3), dp(3), dp(3), dp(3))
-                background = rounded(
-                    android.graphics.Color.WHITE, 12, if (page.id == current) ACCENT else LINE,
-                ).apply { if (page.id in selected) setStroke(dp(3), ACCENT) }
-            }
-            Thumbs.into(image, page, width)
+            val page = shown[position]
+            val number = pages.indexOfFirst { it.id == page.id } + 1
+            val here = page.id == current
+            val on = page.id in selected
             cell.addView(
                 FrameLayout(parent.context).apply {
-                    addView(image, -1, -1)
-                    if (page.bookmark != null) {
-                        addView(
-                            ImageView(context).apply {
-                                setImageResource(R.drawable.ic_bookmark_filled)
-                                imageTintList = ColorStateList.valueOf(CREATE)
-                            },
-                            FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP or Gravity.END)
-                                .apply { marginEnd = dp(8) },
-                        )
-                    }
+                    val fits = kotlin.math.abs(page.width / page.height * height / width - 1) < 0.08f
+                    background = rounded(if (fits) android.graphics.Color.WHITE else TINT, 10)
+                    clipToOutline = true
+                    addView(PageImage(context, page, whole = true), -1, -1)
+                    val marked = on || here && selected.isEmpty()
+                    foreground = rounded(0, 10).apply { setStroke(dp(if (marked) 3 else 1), if (marked) ACCENT else LINE) }
+                    if (page.bookmark != null) addView(
+                        ImageView(context).apply {
+                            setImageResource(R.drawable.ic_bookmark_filled)
+                            imageTintList = ColorStateList.valueOf(ON_PAGE_MARK)
+                        },
+                        FrameLayout.LayoutParams(dp(24), dp(24), Gravity.TOP or Gravity.END).apply { marginEnd = dp(8) },
+                    )
+                    if (selected.isNotEmpty()) addView(tick(on), tickPlace())
                 },
                 width, height,
             )
-            cell.addView(text((position + 1).toString(), 13f).apply { gravity = Gravity.CENTER }, width, -2)
-            cell.contentDescription = getString(R.string.page_number, position + 1)
-            cell.isSelected = page.id in selected
+            val named = tab == Tab.BOOKMARKS && !page.bookmark.isNullOrEmpty()
+            cell.addView(LinearLayout(parent.context).apply {
+                gravity = Gravity.CENTER
+                addView(
+                    text(if (named) "$number · ${page.bookmark}" else number.toString(), 14f, if (here) ON_ACCENT else MUTED, here).apply {
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        setPadding(dp(10), dp(2), dp(10), dp(2))
+                        if (here) background = rounded(ACCENT, 12)
+                    },
+                )
+                if (tab == Tab.BOOKMARKS && selected.isEmpty()) addView(
+                    button(R.drawable.ic_rename, R.string.rename) {
+                        editBookmark(this@PagesActivity, page.bookmark) { new ->
+                            Store.change({ bookmark(notebook, page.id, new) }) { refresh() }
+                        }
+                    },
+                    dp(44), dp(44),
+                )
+            }, LinearLayout.LayoutParams(width, -2).apply { topMargin = dp(6) })
+            cell.contentDescription = getString(R.string.page_number, number)
+            cell.isSelected = on
             cell.setOnClickListener { if (selected.isEmpty()) open(page.id) else toggle(page.id) }
             cell.setOnLongClickListener {
                 it.startDragAndDrop(ClipData.newPlainText("", ""), View.DragShadowBuilder(it), page.id, 0)

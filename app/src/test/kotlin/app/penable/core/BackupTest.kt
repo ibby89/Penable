@@ -107,4 +107,18 @@ class BackupTest {
         assertEquals("damping", line.substring(found.first, found.last + 1))
         assertTrue(line.startsWith("…") && line.endsWith("…"))
     }
+
+    @Test fun lockedBackupsFromEarlierVersionsStillOpen() {
+        // Written by version 0.0.3 with the password "old pass".
+        val old = java.util.Base64.getDecoder().decode(
+            "Uk5CRazE5KbFoWl5wzL6u0rkRV8BAAAAyOeBbeRdqa8kqalxQAOJrCVBgEBcolB89o62lkZFTiKiMlAuPZPts+0/Dan9vSYj7M4I" +
+            "C20giGestzlUFIPW71yvRiPmoeQQJgVwpqZ41R8TxUPFQ7xwzZMLfocgwIRc1xWLHb6D4qurSpMWqHlTjY45YKuPyRJ6xtPCFw2r" +
+            "gjz4UR5Dgo5zs8R2cOuDdaqkLbk7LxrkQ5CtEEocvEFMNiIiuTZeQEIwjboeu7UdVw7MwreB4xBtHeEqXtP6/1/nWAevvI7IJBqq",
+        )
+        assertTrue(Backup.needsPassword(old.inputStream()))
+        assertThrows(WrongPassword::class.java) { Backup.read(old.inputStream(), temp.newFolder(), "no") }
+        val out = temp.newFolder()
+        Backup.read(old.inputStream(), out, "old pass")
+        assertEquals("From 0.0.3", Library(out).all().single().name)
+    }
 }

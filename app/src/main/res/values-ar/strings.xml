@@ -409,4 +409,8 @@
     <string name="delete_note_message">تنتقل إلى المحذوفات الأخيرة وتبقى هناك ٣٠ يومًا.</string>
     <string name="smoothing">تنعيم الخط</string>
     <string name="smoothing_hint">يثبّت الخط، لكنه يطمس الحركات الصغيرة السريعة</string>
+    <string name="go_on">متابعة</string>
+    <string name="bin_hint">تُحذف العناصر نهائياً بعد 30 يوماً.</string>
+    <string name="empty_all">إفراغ</string>
+    <string name="empty_all_confirm">هل تريد حذف كل العناصر المحذوفة مؤخراً نهائياً؟ لا يمكن التراجع عن ذلك.</string>
 </resources>

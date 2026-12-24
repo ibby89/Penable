@@ -74,6 +74,6 @@ should feel as good as in the best apps on the device.
 
 ## Selecting several items
 
-The same for notebooks, pages and any list added later: long press starts selecting,
+The same for notebooks, pages, Recently deleted and any list added later: long press starts selecting,
 taps then add and remove, **Select all** takes everything shown, and dragging a selected
 item moves the whole selection. Back or the close button ends it.

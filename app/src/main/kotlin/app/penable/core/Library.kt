@@ -105,7 +105,12 @@ const val KEEP_DELETED_MS = 30L * 24 * 60 * 60 * 1000
  * ink is its own journal. Methods are synchronized: the UI changes the tree and
  * a background thread reads it.
  */
-class Library(private val dir: File, private val clock: () -> Long = System::currentTimeMillis) {
+class Library(
+    private val dir: File,
+    /** Where screens keep what they worked out from a page or PDF, named after its number. */
+    private val cache: File? = null,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
     private val entries = LinkedHashMap<Long, Entry>()
     private var nextId = 1L
     private val index = File(dir, "library.rnl")
@@ -118,6 +123,11 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
     /** Passwords of protected PDFs, kept in the app's private storage so they open again. */
     private val passwords = HashMap<Long, String>()
 
+    /** When anything a backup holds last changed, by this clock: what is brought in keeps its own older dates. */
+    private var changed = 0L
+    /** PDFs here before anything was opened, one of which an interrupted import may have left. */
+    private val foundPdfs: List<String>
+
     /** True when there was no library yet. */
     var isNew = false
         private set
@@ -126,12 +136,21 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
         pageDir.mkdirs()
         pdfDir.mkdirs()
         imageDir.mkdirs()
-        if (!read(index) && !read(previous)) {
+        val whole = read(index)
+        if (!whole && !read(previous)) {
             isNew = !index.exists() && !previous.exists()
             // Never overwrite something we do not understand.
             if (index.exists()) index.renameTo(File(dir, "library.rnl.unreadable-" + clock()))
         }
+        val pdfs = pdfDir.list().orEmpty().toList()
+        // An older index may not know the newest PDFs, so then none is called unused.
+        foundPdfs = if (whole) pdfs else emptyList()
+        // A file whose notebook is not known keeps its number: a new page must never show old ink.
+        nextId = maxOf(nextId, 1 + ((pdfs + pageDir.list().orEmpty()).maxOfOrNull(::numberOf) ?: 0))
     }
+
+    /** The page or PDF a file is named after. */
+    private fun numberOf(name: String) = name.takeWhile { it in '0'..'9' }.toLongOrNull() ?: 0
 
     fun pageFile(pageId: Long) = File(pageDir, "$pageId.rnj")
 
@@ -174,7 +193,8 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
     @Synchronized fun hasPasswords() = passwords.isNotEmpty()
 
     /** When anything was last changed. */
-    @Synchronized fun lastModified() = entries.values.maxOfOrNull { maxOf(it.modified, it.deleted) } ?: 0
+    @Synchronized fun lastModified() =
+        maxOf(changed, entries.values.maxOfOrNull { maxOf(it.modified, it.deleted) } ?: 0)
 
     @Synchronized fun all(): List<Entry> =
         entries.values.filter { path(it.id).none { p -> p.deleted != 0L } }
@@ -211,19 +231,29 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
 
     @Synchronized fun get(id: Long): Entry? = entries[id]
 
-    @Synchronized fun children(folder: Long, sort: Sort = Sort.NAME, reverse: Boolean = false): List<Entry> {
+    @Synchronized fun children(folder: Long, sort: Sort = Sort.NAME, reverse: Boolean = false): List<Entry> =
+        arranged(entries.values.filter { it.parent == folder && it.deleted == 0L }, sort, reverse)
+
+    /** [list] in the order chosen: folders, then pinned notebooks, then the others. */
+    @Synchronized fun arranged(list: List<Entry>, sort: Sort, reverse: Boolean): List<Entry> {
         val order: Comparator<Entry> = when (sort) {
             // The language's own alphabetical order, which matters for Arabic.
             Sort.NAME -> compareBy(Collator.getInstance()) { it.name }
             Sort.MODIFIED -> compareByDescending { it.modified }
             Sort.SIZE -> compareByDescending { if (it.isFolder) count(it.id) else it.pages.size }
         }
-        val sorted = entries.values.filter { it.parent == folder && it.deleted == 0L }
-            .sortedWith(order.thenBy { it.id })
+        val sorted = list.sortedWith(order.thenBy { it.id })
         // Folders stay first whichever way the list runs.
         val (folders, books) = (if (reverse) sorted.asReversed() else sorted).partition { it.isFolder }
         // Pinned notebooks come first, each group in the order chosen.
         return folders + books.filter { it.pinned } + books.filter { !it.pinned }
+    }
+
+    /** The notebooks to go on with: those last [opened], newest first, then those last written in. */
+    @Synchronized fun recent(opened: List<Long>, most: Int): List<Entry> {
+        val books = all().filter { !it.isFolder }
+        val order = opened.withIndex().associate { it.value to it.index }
+        return books.sortedWith(compareBy<Entry> { order[it.id] ?: Int.MAX_VALUE }.thenByDescending { it.modified }).take(most)
     }
 
     /** Number of items directly inside a folder. */
@@ -289,21 +319,41 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
         gone.forEach { entries.remove(it.id) }
         save()
         val pages = gone.flatMap { it.pages }
-        pages.forEach { deletePageFiles(it.id) }
+        deletePageFiles(pages.mapTo(HashSet()) { it.id })
         // A PDF goes once no page anywhere shows it.
-        val used = entries.values.flatMap { it.pages }.mapNotNullTo(HashSet()) { it.pdf?.doc }
-        pages.mapNotNull { it.pdf?.doc }.distinct().filter { it !in used }.forEach {
+        val used = usedPdfs()
+        val unused = pages.mapNotNullTo(HashSet()) { it.pdf?.doc } - used
+        unused.forEach {
             pdfFile(it).delete()
             viewFile(it).delete()
-            if (passwords.remove(it) != null) save()
         }
+        if (passwords.keys.removeAll(unused)) save()
+        forget(WORDS) { it in unused }
         sweepImages(keep)
+    }
+
+    private fun usedPdfs() = entries.values.flatMap { it.pages }.mapNotNullTo(HashSet()) { it.pdf?.doc }
+
+    /** The words read from a PDF page, kept so that searching again is quick. Null without a cache. */
+    fun wordsFile(ref: PdfRef): File? = cache?.let { File(File(it, WORDS).apply { mkdirs() }, "${ref.doc}-${ref.index}.txt") }
+
+    /** Small pictures of pages, each name starting with the page's number and a dash. */
+    fun pictureDir(): File? = cache?.let { File(it, PICTURES).apply { mkdirs() } }
+
+    private fun forget(folder: String, gone: (Long) -> Boolean) {
+        cache?.let { File(it, folder) }?.listFiles()?.filter { gone(numberOf(it.name)) }?.forEach { it.delete() }
     }
 
     @Synchronized fun purgeExpired() {
         val limit = clock() - KEEP_DELETED_MS
         entries.values.filter { it.deleted != 0L && it.deleted < limit }.map { it.id }.forEach { destroy(it) }
         if (sweepWanted.exists()) sweepImages()
+        // What an import that never finished left behind: no notebook shows it.
+        val used = usedPdfs()
+        foundPdfs.filter { numberOf(it) !in used }.forEach { File(pdfDir, it).delete() }
+        forget(WORDS) { it !in used }
+        val pages = entries.values.flatMap { it.pages }.mapTo(HashSet()) { it.id }
+        forget(PICTURES) { it !in pages }
     }
 
     /**
@@ -351,10 +401,8 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
             brought.forEach { entries[it.id] = it }
             save()
         } catch (e: Throwable) {
-            brought.forEach { entry ->
-                entries.remove(entry.id)
-                entry.pages.forEach { deletePageFiles(it.id) }
-            }
+            brought.forEach { entries.remove(it.id) }
+            deletePageFiles(brought.flatMap { it.pages }.mapTo(HashSet()) { it.id })
             documents.values.forEach {
                 passwords.remove(it)
                 pdfFile(it).delete()
@@ -463,7 +511,12 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
     /** Ink on a page of [notebook] changed, or it was looked at. */
     @Synchronized fun touch(notebook: Long) = change(notebook) {}
 
-    @Synchronized fun remember(notebook: Long, pageId: Long) = change(notebook, touch = false) { it.lastPage = pageId }
+    @Synchronized fun remember(notebook: Long, pageId: Long) {
+        val entry = entries[notebook] ?: return
+        entry.lastPage = pageId
+        // Only looked at: no reason for another backup.
+        save(changed)
+    }
 
     /** Makes the single page of the first release into a notebook. The old file is left as it is. */
     @Synchronized fun adopt(oldPage: File, name: String): Entry {
@@ -473,8 +526,10 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
         return add(book)
     }
 
-    private fun deletePageFiles(pageId: Long) {
-        pageDir.listFiles { f -> f.name == "$pageId.rnj" || f.name.startsWith("$pageId.rnj.") }?.forEach { it.delete() }
+    private fun deletePageFiles(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        pageDir.list().orEmpty().filter { numberOf(it) in ids }.forEach { File(pageDir, it).delete() }
+        forget(PICTURES) { it in ids }
     }
 
     private fun add(entry: Entry): Entry {
@@ -490,7 +545,8 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
         save()
     }
 
-    private fun save() {
+    private fun save(at: Long = clock()) {
+        changed = at
         val body = ByteArrayOutputStream()
         DataOutputStream(body).apply {
             writeLong(nextId)
@@ -529,6 +585,7 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
             val pinned = entries.values.filter { it.pinned }
             writeInt(pinned.size)
             pinned.forEach { writeLong(it.id) }
+            writeLong(changed)
         }
         val bytes = body.toByteArray()
         val temp = File(dir, "library.rnl.tmp")
@@ -573,6 +630,7 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
             }
             val secrets = if (v2) List(d.count()) { d.readLong() to d.readUTF() } else emptyList()
             if (v2 && d.available() > 0) List(d.count()) { d.readLong() }.forEach { id -> loaded.find { it.id == id }?.pinned = true }
+            changed = if (v2 && d.available() >= 8) d.readLong() else 0
             loaded.forEach { entries[it.id] = it }
             passwords.putAll(secrets)
             nextId = next
@@ -600,5 +658,7 @@ class Library(private val dir: File, private val clock: () -> Long = System::cur
         const val MAGIC_V1 = 0x524E4C31 // "RNL1"
         /** Folders within folders in a file being brought in; a made-up one could go on for ever. */
         const val MAX_DEPTH = 200
+        const val WORDS = "text"
+        const val PICTURES = "pages"
     }
 }

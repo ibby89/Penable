@@ -313,4 +313,59 @@ class LibraryTest {
             assertTrue("$w x $h", bytes(w, h) in 1..60_000_000)
         }
     }
+
+    @Test fun whatIsBroughtInCountsAsAChangeButLookingDoesNot() {
+        val source = Library(folder.newFolder()) { 5L }
+        val book = source.createNotebook(ROOT, "old", 0, Paper.RULED, PageSize.A4)
+        val lib = open()
+        val mine = lib.book()
+        now += 1000
+        lib.merge(source, ROOT, listOf(book.id))
+        assertEquals(now, lib.lastModified())
+        now += 1000
+        lib.remember(mine.id, mine.pages[0].id)
+        assertEquals(now - 1000, lib.lastModified())
+        assertEquals(now - 1000, open().lastModified())
+    }
+
+    @Test fun deletingForeverTakesWordsAndPreviewsToo() {
+        val cache = folder.newFolder()
+        val lib = Library(folder.newFolder(), cache)
+        val books = List(2) {
+            lib.createPdfNotebook(ROOT, "p$it", lib.newDocument().also { d -> lib.pdfFile(d).writeText("%PDF") }, listOf(100f to 200f))
+        }
+        val kept = books.map { book ->
+            val page = book.pages[0]
+            listOf(lib.wordsFile(page.pdf!!)!!, File(lib.pictureDir()!!, "${page.id}-x"), lib.pdfFile(page.pdf.doc)).onEach { it.writeText("x") }
+        }
+        lib.destroy(books[0].id)
+        assertEquals(listOf(false, false, false), kept[0].map { it.exists() })
+        assertEquals(listOf(true, true, true), kept[1].map { it.exists() })
+    }
+
+    @Test fun leftoversOfAnInterruptedImportGoAtTheNextStart() {
+        val lib = open()
+        val doc = lib.newDocument().also { lib.pdfFile(it).writeText("used") }
+        lib.createPdfNotebook(ROOT, "p", doc, listOf(100f to 200f))
+        val lost = lib.newDocument().also { lib.pdfFile(it).writeText("lost") }
+        val again = open()
+        // One being imported right now is not a leftover, and gets a number of its own.
+        val importing = again.newDocument().also { again.pdfFile(it).writeText("new") }
+        assertTrue(importing > lost)
+        again.purgeExpired()
+        assertEquals(listOf(true, false, true), listOf(doc, lost, importing).map { again.pdfFile(it).exists() })
+        // With only the older index to go by, nothing is known to be unused.
+        File(folder.root, "library.rnl").writeText("rubbish")
+        open().purgeExpired()
+        assertTrue(lib.pdfFile(importing).exists())
+    }
+
+    @Test fun newPagesNeverTakeTheInkOfForgottenOnes() {
+        val old = open().run { book(); book() }.pages[0]
+        open().ink(old, "ink")
+        listOf("library.rnl", "library.rnl.bak").forEach { File(folder.root, it).writeText("rubbish") }
+        val page = open().book().pages[0]
+        assertTrue(page.id > old.id)
+        assertFalse(open().pageFile(page.id).exists())
+    }
 }

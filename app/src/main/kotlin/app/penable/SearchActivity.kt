@@ -5,7 +5,6 @@ package app.penable
 
 import android.app.Activity
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -47,6 +46,7 @@ private enum class Scope(val label: Int) {
  * text of PDF pages. Handwriting is not read.
  */
 class SearchActivity : Activity() {
+    /** A name that matches, a page that does, or ([line] null) the notebook the pages below it are in. */
     private class Hit(val entry: Entry, val page: Page?, val where: String, val line: CharSequence?)
 
     private val ui = Handler(Looper.getMainLooper())
@@ -80,7 +80,7 @@ class SearchActivity : Activity() {
         }
         val bar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(10), dp(12), dp(6))
+            setPadding(dp(8), dp(10), dp(12), dp(6))
             addView(button(R.drawable.ic_back, R.string.back) { finish() }, dp(48), dp(48))
             field.background = rounded(SURFACE, 26, LINE)
             field.setPaddingRelative(dp(18), 0, dp(18), 0)
@@ -198,6 +198,7 @@ class SearchActivity : Activity() {
         }
         if (wanted == Scope.NAMES) return publish(true)
         for (entry in entries.filter { !it.isFolder }.sortedByDescending { it.modified }) {
+            var headed = false
             for ((i, page) in entry.pages.toList().withIndex()) {
                 if (mine != request || found.size >= LIMIT) return publish(true)
                 val number = getString(R.string.page_number, i + 1)
@@ -207,7 +208,9 @@ class SearchActivity : Activity() {
                     val from = text.lastIndexOf('\n', first.first) + 1
                     val to = text.indexOf('\n', first.last).let { if (it < 0) text.length else it }
                     val (line, range) = snippet(text.substring(from, to), first.first - from..first.last - from)
-                    found += Hit(entry, page, "${place(entry)} · $number · ${getString(kind)}", marked(line, range))
+                    if (!headed) found += Hit(entry, null, place(entry), null)
+                    headed = true
+                    found += Hit(entry, page, "$number · ${getString(kind)}", marked(line, range))
                 }
                 runCatching {
                     if (wanted != Scope.PDF) {
@@ -228,10 +231,9 @@ class SearchActivity : Activity() {
 
     /** Reading a PDF page is slow the first time, so its words are kept. A stored PDF never changes. */
     private fun pdfText(ref: PdfRef): String {
-        val kept = java.io.File(cacheDir, "text/${ref.doc}-${ref.index}.txt")
+        val kept = Store.library.wordsFile(ref)!!
         if (kept.isFile) return kept.readText()
         val text = Pdf.words(ref)
-        kept.parentFile!!.mkdirs()
         val temp = java.io.File(kept.path + ".tmp")
         temp.writeText(text)
         temp.renameTo(kept)
@@ -242,22 +244,20 @@ class SearchActivity : Activity() {
         gravity = Gravity.CENTER_VERTICAL
         // The three dots are focusable, which would otherwise stop the row's own tap from opening the note.
         descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        setPadding(dp(16), dp(12), dp(16), dp(12))
-        minimumHeight = dp(72)
-        background = rounded(SURFACE, 16, LINE)
         val page = hit.page
         if (page != null) {
-            val picture = TopCropImage(context).apply {
-                background = rounded(android.graphics.Color.WHITE, 6, LINE)
-                setPadding(1, 1, 1, 1)
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }
-            addView(picture, LinearLayout.LayoutParams(dp(56), dp(76)).apply { marginEnd = dp(16) })
-            Thumbs.into(picture, page, dp(56) * 2)
-        }
+            setPadding(dp(12), dp(12), dp(16), dp(12))
+            background = rounded(SURFACE, 14, LINE)
+            addView(picture(page), LinearLayout.LayoutParams(dp(64), dp(84)).apply { marginEnd = dp(16) })
+        } else setPadding(dp(4), dp(if (hit.line == null) 12 else 4), 0, dp(4))
+        if (page == null && hit.line != null) addView(if (hit.entry.isFolder) ImageView(context).apply {
+            setImageResource(R.drawable.ic_folder)
+            imageTintList = android.content.res.ColorStateList.valueOf(MUTED)
+            setPadding(dp(12), 0, dp(12), 0)
+        } else picture(hit.entry.pages.firstOrNull(), hit.entry.cover, 5), LinearLayout.LayoutParams(dp(48), dp(62)).apply { marginEnd = dp(16) })
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(text(if (page == null) hit.line!! else hit.entry.name, 16f, INK, true))
+            if (page == null) addView(text(hit.line ?: hit.entry.name, 16f, INK, true))
             addView(text(if (page == null && hit.entry.isFolder) "${getString(R.string.folder)} · ${hit.where}" else hit.where, 13f, MUTED))
             if (page != null) addView(text(hit.line!!, 15f).apply {
                 textDirection = View.TEXT_DIRECTION_FIRST_STRONG
@@ -265,11 +265,12 @@ class SearchActivity : Activity() {
                 maxLines = 3
             }, -1, -2)
         }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (page != null) return@apply
         if (hit.entry.pinned) addView(
             ImageView(context).apply { setImageResource(R.drawable.ic_pin); contentDescription = getString(R.string.pinned) },
             LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(4) },
         )
-        addView(button(R.drawable.ic_more, R.string.more) { actions.show(hit.entry, it) }, dp(40), dp(48))
+        addView(button(R.drawable.ic_more, R.string.more) { actions.show(hit.entry, it) }, dp(48), dp(48))
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

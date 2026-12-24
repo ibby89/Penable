@@ -21,7 +21,8 @@ To be revisited once the main milestones are done, unless marked otherwise.
   opening. Version 0.0.3 and older cannot ask, and show those pages blank.
 - A PDF with annotations from another app is stored twice (original and display copy).
 - Files over 100 MB are untested.
-- Pen lift on a 3,000-stroke page is about 9 ms at the 90th percentile (budget 8.3 ms).
+- Pen lift is about 9 ms at the 90th percentile on one 3,000-stroke page, and about 11 ms
+  with several such pages loaded (budget 8.3 ms).
 
 - A selection cannot be dragged to another page: copy and paste it.
 - Search highlights on a turned typed box are upright rectangles around each match.
@@ -37,6 +38,8 @@ To be revisited once the main milestones are done, unless marked otherwise.
 - Highlighter lines snapped by draw and hold are ink, not shapes: double tap does not
   open them (the lasso does).
 
+- Backups with a password made by 0.0.4 or later do not open in 0.0.3 or older, whose keys are
+  weaker. Older backups open in every later version.
 - The backup password is kept in the app's private storage, so automatic backups can use
   it. PDF passwords are kept there too.
 - Automatic backup runs when the library screen is left, not on a timer.

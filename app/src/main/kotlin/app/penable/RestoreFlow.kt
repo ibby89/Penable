@@ -14,7 +14,7 @@ import java.text.DateFormat
 import java.util.Date
 
 /** Asks for a password; [given] gets null if the user would rather not. */
-fun askPassword(activity: Activity, title: Int, message: Int, given: (String?) -> Unit) {
+fun askPassword(activity: Activity, title: String, message: Int, given: (String?) -> Unit) {
     val field = EditText(activity).apply {
         setSingleLine()
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -28,6 +28,7 @@ fun askPassword(activity: Activity, title: Int, message: Int, given: (String?) -
         })
         .setPositiveButton(android.R.string.ok) { _, _ -> given(field.text.toString()) }
         .setNegativeButton(R.string.cancel) { _, _ -> given(null) }
+        .setOnCancelListener { given(null) }
     if (message != 0) dialog.setMessage(message)
     dialog.show()
 }
@@ -49,7 +50,7 @@ fun openNotesFile(activity: Activity, from: Uri, parent: Long, backup: Boolean, 
                     Toast.makeText(activity, R.string.restored, Toast.LENGTH_SHORT).show()
                     done()
                 }
-                Restored.PASSWORD -> askPassword(activity, R.string.password, R.string.wrong_password) {
+                Restored.PASSWORD -> askPassword(activity, activity.getString(R.string.password), R.string.wrong_password) {
                     if (it != null) run(it, folder, replace)
                 }
                 Restored.FAILED -> failed()
@@ -77,7 +78,7 @@ fun openNotesFile(activity: Activity, from: Uri, parent: Long, backup: Boolean, 
         if (activity.isDestroyed) return@inspect
         when (locked) {
             null -> failed()
-            true -> askPassword(activity, R.string.password, 0) { if (it != null) how(it) }
+            true -> askPassword(activity, activity.getString(R.string.password), 0) { if (it != null) how(it) }
             false -> how(null)
         }
     }

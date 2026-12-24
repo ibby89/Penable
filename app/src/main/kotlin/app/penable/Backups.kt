@@ -24,6 +24,7 @@ const val NOTES_TYPE = "application/vnd.reanotes"
 // New files; ".reanotes" ones from before the rename open as before. The MIME type stays.
 const val NOTES_SUFFIX = ".penable"
 private const val AUTO = "Penable auto "
+private const val PAGES_AT_ONCE = 16
 private const val DAY = 24L * 60 * 60 * 1000
 
 /** What reading a file came to. */
@@ -37,27 +38,30 @@ object Backups {
     fun prefs(context: Context) = context.getSharedPreferences("backup", Context.MODE_PRIVATE)
 
     /**
-     * A copy of the library, or of [ids] alone, as it is this moment. PDFs and
-     * pictures are never altered once written, so they are read where they are;
-     * what does change is copied between saves.
+     * A copy of the library, or of [ids] alone. PDFs and pictures are never altered
+     * once written, so they are read where they are; what does change is copied
+     * between saves, a few pages at a time so that a note being opened never waits long.
      */
     private fun snapshot(context: Context, ids: List<Long>?): Pair<File, List<Pair<String, File>>> {
         val staging = File(context.cacheDir, "backup-staging")
         staging.deleteRecursively()
         staging.mkdirs()
-        val files = Store.onDisk {
-            if (ids != null) {
-                Library(staging).merge(Store.library, ROOT, ids, shared = true)
-                Backup.filesOf(staging)
-            } else {
-                Backup.filesOf(context.filesDir).map { (name, file) ->
-                    if (name == "library.rnl" || name.startsWith("pages/")) {
-                        name to file.copyTo(File(staging, name), overwrite = true)
-                    } else name to file
-                }
-            }
+        if (ids != null) return staging to Store.onDisk {
+            Library(staging).merge(Store.library, ROOT, ids, shared = true)
+            Backup.filesOf(staging)
         }
-        return staging to files
+        fun copy(files: List<Pair<String, File>>) = files.mapNotNull { (name, file) ->
+            // A page deleted for good since the list was made.
+            if (file.isFile) name to file.copyTo(File(staging, name), overwrite = true) else null
+        }
+        val (index, pages) = Store.onDisk {
+            val (first, rest) = Backup.filesOf(context.filesDir).partition { it.first == "library.rnl" }
+            copy(first) to rest.filter { it.first.startsWith("pages/") }
+        }
+        val copied = pages.chunked(PAGES_AT_ONCE).flatMap { Store.onDisk { copy(it) } }
+        // Listed last, so that a picture put on a page meanwhile is there too.
+        val others = Store.onDisk { Backup.filesOf(context.filesDir).filter { it.first.startsWith("pdf/") || it.first.startsWith("images/") } }
+        return staging to index + copied + others
     }
 
     /** Writes everything, or one notebook, to [to]. Call off the UI thread. */

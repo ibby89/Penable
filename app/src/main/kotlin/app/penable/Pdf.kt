@@ -19,11 +19,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
-import android.text.InputType
 import android.text.format.Formatter
 import android.util.Log
-import android.widget.EditText
-import android.widget.FrameLayout
 import android.widget.Toast
 import app.penable.core.PdfRef
 import app.penable.core.findAll
@@ -74,17 +71,14 @@ object Pdf {
     fun search(ref: PdfRef, query: String): Found {
         val page = pageSearch(ref, query)
         // Typed boxes from other apps (or from here, shared and brought back).
-        val notes = runCatching {
-            PdfFile.open(Store.library.pdfFile(ref.doc)).notes(ref.index)
-        }.getOrNull().orEmpty()
+        val notes = notes(ref)
         val more = matches(notes, query).filter { r -> page.rects.none { RectF.intersects(it, r) } }
         return Found(page.rects + more, page.hasText || notes.isNotEmpty())
     }
 
     private fun pageSearch(ref: PdfRef, query: String): Found {
         // Our own reading of the page comes first: see PdfText.
-        val lines = runCatching { reader(ref.doc)?.text(ref.index) }
-            .onFailure { Log.w("Penable", "text not read: $it") }.getOrNull().orEmpty()
+        val lines = lines(ref)
         val read = lines.any { it.text.isNotBlank() }
         if (read && (lines.first().exact || Build.VERSION.SDK_INT < 35)) return Found(matches(lines, query), true)
         // Protected files and the like, which only the engine can read.
@@ -96,8 +90,8 @@ object Pdf {
 
     /** The words of a page, for searching every notebook at once. */
     fun words(ref: PdfRef): String {
-        val lines = runCatching { reader(ref.doc)?.text(ref.index) }.getOrNull().orEmpty()
-        val notes = runCatching { PdfFile.open(Store.library.pdfFile(ref.doc)).notes(ref.index) }.getOrNull().orEmpty()
+        val lines = lines(ref)
+        val notes = notes(ref)
         var page = lines.joinToString("\n") { it.text }
         // Where our own reading finds nothing, or guesses, the engine may do better.
         if (Build.VERSION.SDK_INT >= 35 && (page.isBlank() || !lines.first().exact)) {
@@ -123,18 +117,27 @@ object Pdf {
         }
     }
 
-    private var read: Pair<Long, PdfFile?>? = null
+    /** The last files read, null for one that could not be: a PDF is searched page after page. Also their lock. */
+    private val read = LinkedHashMap<File, PdfFile?>()
 
-    @Synchronized
-    private fun reader(doc: Long): PdfFile? {
-        read?.let { if (it.first == doc) return it.second }
+    private fun opened(file: File): PdfFile? {
+        if (file !in read) {
+            // The original of one document and its display copy.
+            while (read.size >= 2) read.remove(read.keys.first())
+            read[file] = runCatching { PdfFile.open(file) }.getOrNull()
+        }
+        return read[file]
+    }
+
+    private fun lines(ref: PdfRef): List<TextLine> = synchronized(read) {
         // The display copy, where there is one, also holds the text of annotations.
-        val view = Store.library.viewFile(doc)
-        val file = runCatching {
-            PdfFile.open(if (view.isFile) view else Store.library.pdfFile(doc))
-        }.getOrNull()
-        read = doc to file
-        return file
+        val view = Store.library.viewFile(ref.doc)
+        runCatching { opened(if (view.isFile) view else Store.library.pdfFile(ref.doc))?.text(ref.index) }
+            .onFailure { Log.w("Penable", "text not read: $it") }.getOrNull().orEmpty()
+    }
+
+    private fun notes(ref: PdfRef): List<TextLine> = synchronized(read) {
+        runCatching { opened(Store.library.pdfFile(ref.doc))?.notes(ref.index) }.getOrNull().orEmpty()
     }
 
     @TargetApi(35)
@@ -199,7 +202,7 @@ fun unlockPdf(activity: Activity, doc: Long, typed: String? = null, done: () -> 
             if (activity.isDestroyed) return@runOnUiThread
             if (error is SecurityException) {
                 val message = if (typed == null) R.string.password_needed else R.string.wrong_password
-                askPassword(activity, R.string.password, message) { if (it != null) unlockPdf(activity, doc, it, done) }
+                askPassword(activity, activity.getString(R.string.password), message) { if (it != null) unlockPdf(activity, doc, it, done) }
             } else if (error == null && typed != null) Store.change({ setPassword(doc, typed) }, done)
         }
     }
@@ -339,26 +342,12 @@ class PdfImport(private val activity: Activity, private val parent: Long, privat
 
     private fun ask(doc: Long, name: String, wrong: Boolean, rest: List<Uri>) {
         if (activity.isDestroyed) return
-        val input = EditText(activity).apply {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setHint(R.string.password)
+        askPassword(activity, name, if (wrong) R.string.wrong_password else R.string.password_needed) {
+            if (it != null) open(doc, name, it, rest) else {
+                Store.library.pdfFile(doc).delete()
+                run(rest)
+            }
         }
-        val frame = FrameLayout(activity).apply {
-            setPadding(activity.dp(20), activity.dp(8), activity.dp(20), 0)
-            addView(input)
-        }
-        fun skip() {
-            Store.library.pdfFile(doc).delete()
-            run(rest)
-        }
-        AlertDialog.Builder(activity)
-            .setTitle(name)
-            .setMessage(if (wrong) R.string.wrong_password else R.string.password_needed)
-            .setView(frame)
-            .setPositiveButton(R.string.open) { _, _ -> open(doc, name, input.text.toString(), rest) }
-            .setNegativeButton(R.string.cancel) { _, _ -> skip() }
-            .setOnCancelListener { skip() }
-            .show()
     }
 
     private fun failed(file: File, rest: List<Uri>) {

@@ -44,7 +44,7 @@ object Store {
         if (::library.isInitialized) return
         app = context.applicationContext
         Fonts.open(app)
-        library = Library(app.filesDir)
+        library = Library(app.filesDir, app.cacheDir)
         val first = File(app.filesDir, "page.rnj")
         if (library.isNew && first.exists()) {
             val book = library.adopt(first, app.getString(R.string.title))
@@ -104,16 +104,24 @@ object Store {
     /** Reads a page's contents, in drawing order, then calls [done] on [then]'s thread. */
     fun read(page: Long, then: Executor, done: (PageContent?) -> Unit) {
         disk.execute {
-            val result = runCatching {
-                val journal = journal(page)
-                val strokes = journal.load().values.toList()
-                PageContent(strokes, journal.texts.values.sortedWith(textOrder))
-            }.onFailure {
-                Log.e("Penable", "load failed", it)
-            }
-            journals.remove(page)?.close()
-            then.execute { done(result.getOrNull()) }
+            val content = content(page)
+            then.execute { done(content) }
         }
+    }
+
+    /** The same, waiting for it. Never on the UI thread. */
+    fun readNow(page: Long): PageContent? = onDisk { content(page) }
+
+    private fun content(page: Long): PageContent? {
+        val result = runCatching {
+            val journal = journal(page)
+            val strokes = journal.load().values.toList()
+            PageContent(strokes, journal.texts.values.sortedWith(textOrder))
+        }.onFailure {
+            Log.e("Penable", "load failed", it)
+        }
+        journals.remove(page)?.close()
+        return result.getOrNull()
     }
 
     private fun failed(error: Throwable) {

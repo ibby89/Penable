@@ -104,7 +104,7 @@ val Tool.behind get() = this == Tool.HIGHLIGHTER || this == Tool.TEXT_HIGHLIGHT
 /** Blends highlighting into what is there, so that dark print under it stays dark. */
 fun highlightPaint() = Paint(Paint.ANTI_ALIAS_FLAG).apply { blendMode = BlendMode.MULTIPLY }
 
-private fun paintHighlights(canvas: Canvas, items: List<Item>, paint: Paint) {
+private fun paintHighlights(canvas: Canvas, items: Collection<Item>, paint: Paint) {
     for (item in items) {
         if (!item.data.tool.behind) continue
         paint.color = item.data.color
@@ -113,7 +113,7 @@ private fun paintHighlights(canvas: Canvas, items: List<Item>, paint: Paint) {
 }
 
 /** Typed boxes and then ink, with the highlighting put back where a box's colour hid it. */
-private fun paintFront(canvas: Canvas, texts: List<TextItem>, items: List<Item>, ink: Paint, highlight: Paint) {
+private fun paintFront(canvas: Canvas, texts: Collection<TextItem>, items: Collection<Item>, ink: Paint, highlight: Paint) {
     for (text in texts) text.draw(canvas) { paintHighlights(it, items, highlight) }
     for (item in items) {
         if (item.data.tool.behind) continue
@@ -132,15 +132,16 @@ fun paintPage(canvas: Canvas, texts: List<TextItem>, items: List<Item>) {
 /** One page's ink and where the page sits in the column of pages. */
 /** Text lies under the ink, so typed notes can be written over. */
 /** [printed] is a PDF page: highlighting there has to blend with print below the tiles. */
-class Layer(val area: RectF, val items: List<Item>, val texts: List<TextItem> = emptyList(), val printed: Boolean = false)
+class Layer(val area: RectF, val items: Collection<Item>, val texts: Collection<TextItem> = emptyList(), val printed: Boolean = false)
 
 /**
  * Finished ink painted once into tiles covering a little more than the view.
  * A change repaints, and so re-uploads, only the tiles it touches; panning and
  * zooming move the tiles while sharp ones are painted in the background. All
- * methods are called on the UI thread.
+ * methods are called on the UI thread. [live] gives the pages as they are, not a
+ * copy, so that a pen lift does not pay for every stroke on them.
  */
-class StrokeCache(private val snapshot: () -> List<Layer>, private val onReady: () -> Unit) {
+class StrokeCache(private val live: () -> List<Layer>, private val onReady: () -> Unit) {
     private class Tile(val left: Int, val top: Int, val bitmap: Bitmap) {
         val canvas = Canvas(bitmap)
         /** Nothing is painted here, so it is neither drawn nor uploaded. */
@@ -206,7 +207,7 @@ class StrokeCache(private val snapshot: () -> List<Layer>, private val onReady: 
     /** Strokes were added or removed within [area] (column coordinates). */
     fun changed(area: RectF) {
         if (rendering) missed += RectF(area)
-        front?.let { repaint(it, area, snapshot()) }
+        front?.let { repaint(it, area, live()) }
     }
 
     fun draw(canvas: Canvas, pageToView: Matrix) {
@@ -234,14 +235,15 @@ class StrokeCache(private val snapshot: () -> List<Layer>, private val onReady: 
         // Three frames rotate, so the one being painted is never on screen.
         val frame = if (spare.size >= 2) spare.removeFirst() else Frame(width, height)
         frame.pageToFrame.set(wanted)
-        val items = snapshot()
+        // Copied, because strokes go on being added while the worker paints.
+        val items = live().map { Layer(it.area, it.items.toList(), it.texts.toList(), it.printed) }
         val size = width to height
         worker.execute {
             repaint(frame, null, items)
             ui.post {
                 rendering = false
                 if (size == width to height) {
-                    val now = snapshot()
+                    val now = live()
                     missed.forEach { repaint(frame, it, now) }
                     front?.let { spare.addLast(it) }
                     front = frame

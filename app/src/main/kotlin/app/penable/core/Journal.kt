@@ -35,10 +35,8 @@ class Journal(private val file: File) {
         close()
         texts.clear()
         val strokes = TreeMap<Long, StrokeData>()
-        if (!file.exists() || file.length() < 4) {
-            rewrite(strokes.values)
-            return strokes
-        }
+        // Nothing yet, and only looking must not make it: [append] starts the file.
+        if (!file.exists() || file.length() < 4) return strokes
         val bytes = ByteBuffer.wrap(file.readBytes())
         val magic = bytes.int
         if (magic != MAGIC && magic != MAGIC_V1) {
@@ -76,7 +74,7 @@ class Journal(private val file: File) {
                 TEXT -> {
                     val id = input.readVar()
                     val order = input.readVar()
-                    texts[id] = decodeText(id, order, input.readBytes())
+                    if (texts.put(id, decodeText(id, order, input.readBytes())) != null) dead++
                 }
                 else -> break
             }

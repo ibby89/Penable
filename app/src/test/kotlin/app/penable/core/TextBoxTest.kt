@@ -91,4 +91,32 @@ class TextBoxTest {
         assertEquals(listOf(1, 1, 2, 2), List(4) { listNumber(lists, it, indents) })
         assertEquals(listOf(0, 1, 1, 1, 0), editIndents(indents, 1, 0, 1))
     }
+
+    @Test fun savingADraftOverAndOverDoesNotGrowTheFile() {
+        val file = java.io.File.createTempFile("draft", ".rnj").apply { delete() }
+        val journal = Journal(file).apply { load() }
+        journal.append(Edit(emptyList(), emptyList(), addedText = listOf(box.copy(id = 1, order = 1))))
+        // The first draft takes the place of the box, and later ones that of the draft before.
+        repeat(300) {
+            journal.append(Edit(emptyList(), emptyList(), addedText = listOf(box.copy(id = 9, order = 1, text = "draft $it", spans = emptyList(), lists = emptyList())), removedText = listOf(box.copy(id = 1))))
+        }
+        val long = file.length()
+        journal.load()
+        assertEquals(listOf("draft 299"), journal.texts.values.map { it.text })
+        assertEquals(listOf("draft 299"), journal.peekTexts().map { it.text })
+        assertTrue(file.length() < long / 50)
+        journal.close()
+        file.delete()
+    }
+
+    @Test fun lookingAtAnEmptyPageLeavesNoFile() {
+        val file = java.io.File.createTempFile("empty", ".rnj").apply { delete() }
+        val journal = Journal(file)
+        assertTrue(journal.load().isEmpty())
+        assertFalse(file.exists())
+        journal.append(Edit(emptyList(), emptyList(), addedText = listOf(box.copy(id = 1, order = 1))))
+        assertEquals(1, Journal(file).apply { load() }.texts.size)
+        journal.close()
+        file.delete()
+    }
 }

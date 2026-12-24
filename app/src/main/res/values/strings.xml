@@ -389,4 +389,8 @@
     <string name="delete_note_message">It moves to Recently deleted, where it stays for 30 days.</string>
     <string name="smoothing">Smoothing</string>
     <string name="smoothing_hint">Steadies the line, but rounds off small, quick strokes</string>
+    <string name="go_on">Continue</string>
+    <string name="bin_hint">Items are deleted forever after 30 days.</string>
+    <string name="empty_all">Empty</string>
+    <string name="empty_all_confirm">Delete everything in Recently deleted forever? This cannot be undone.</string>
 </resources>

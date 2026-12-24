@@ -34,9 +34,12 @@ class WrongPassword : IOException("password needed or wrong")
  */
 object Backup {
     private val PLAIN = byteArrayOf('R'.code.toByte(), 'N'.code.toByte(), 'B'.code.toByte(), '1'.code.toByte())
-    private val LOCKED = byteArrayOf('R'.code.toByte(), 'N'.code.toByte(), 'B'.code.toByte(), 'E'.code.toByte())
+    private val LOCKED = byteArrayOf('R'.code.toByte(), 'N'.code.toByte(), 'B'.code.toByte(), 'F'.code.toByte())
+    /** As up to version 0.0.3, whose keys took fewer rounds. Only read. */
+    private val LOCKED_OLD = byteArrayOf('R'.code.toByte(), 'N'.code.toByte(), 'B'.code.toByte(), 'E'.code.toByte())
     private const val PIECE = 1 shl 16
-    private const val ROUNDS = 210_000
+    private const val ROUNDS = 600_000
+    private const val ROUNDS_OLD = 210_000
     private val PARTS = Regex("library\\.rnl|(pages/\\d+\\.rnj)|(pdf/\\d+(\\.view)?\\.pdf)|(images/[0-9a-zA-Z_-]+\\.[a-z]+)")
 
     /** [files] are paths within a library directory and where to read each from. */
@@ -49,7 +52,7 @@ object Backup {
             val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
             to.write(LOCKED)
             to.write(salt)
-            Sealed(DataOutputStream(to), key(password, salt))
+            Sealed(DataOutputStream(to), key(password, salt, ROUNDS))
         }
         ZipOutputStream(sink).use { zip ->
             for ((name, file) in files) {
@@ -69,7 +72,7 @@ object Backup {
     fun needsPassword(from: InputStream): Boolean {
         val head = ByteArray(4)
         DataInputStream(from).readFully(head)
-        return head.contentEquals(LOCKED)
+        return head.contentEquals(LOCKED) || head.contentEquals(LOCKED_OLD)
     }
 
     /** Unpacks into the empty directory [into]. Throws if the file is not whole and ours. */
@@ -81,10 +84,10 @@ object Backup {
         input.readFully(head)
         val body: InputStream = when {
             head.contentEquals(PLAIN) -> input
-            head.contentEquals(LOCKED) -> {
+            head.contentEquals(LOCKED) || head.contentEquals(LOCKED_OLD) -> {
                 if (password.isNullOrEmpty()) throw WrongPassword()
                 val salt = ByteArray(16).also { input.readFully(it) }
-                Opened(input, key(password, salt))
+                Opened(input, key(password, salt, if (head.contentEquals(LOCKED)) ROUNDS else ROUNDS_OLD))
             }
             else -> throw IOException("not a Penable file")
         }
@@ -114,8 +117,8 @@ object Backup {
         if (!index) throw IOException("no library in the file")
     }
 
-    private fun key(password: String, salt: ByteArray): SecretKey {
-        val spec = PBEKeySpec(password.toCharArray(), salt, ROUNDS, 256)
+    private fun key(password: String, salt: ByteArray, rounds: Int): SecretKey {
+        val spec = PBEKeySpec(password.toCharArray(), salt, rounds, 256)
         return SecretKeySpec(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded, "AES")
     }
 

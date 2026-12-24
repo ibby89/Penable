@@ -80,14 +80,15 @@ class SeedActivity : Activity() {
         intent.getStringExtra("pdf")?.let { name ->
             val source = java.io.File(getExternalFilesDir(null), name)
             val password = intent.getStringExtra("password")
-            val doc = library.newDocument()
+            // Opened first: a PDF already there that no notebook shows is cleared away as a leftover.
+            Store.open(this)
+            val doc = Store.library.newDocument()
             source.copyTo(library.pdfFile(doc))
             val sizes = Pdf.load(library.pdfFile(doc), password).use { r ->
                 (0 until r.pageCount).map { i -> r.openPage(i).use { it.width.toFloat() to it.height.toFloat() } }
             }
-            Store.open(this)
             Pdf.prepare(doc)
-            val imported = library.createPdfNotebook(ROOT, name.removeSuffix(".pdf"), doc, sizes, password)
+            val imported = Store.library.createPdfNotebook(ROOT, name.removeSuffix(".pdf"), doc, sizes, password)
             getSharedPreferences("library", MODE_PRIVATE).edit().putLong("open", imported.id).commit()
         }
         // `--es find "a,b"` logs how often each is found on page 1 of the imported pdf.

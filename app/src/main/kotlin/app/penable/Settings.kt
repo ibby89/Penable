@@ -336,7 +336,7 @@ class SettingsActivity : Activity() {
         }
         val locked = !backup.getString("password", null).isNullOrEmpty()
         row(R.string.backup_password, R.string.password_hint, getString(if (locked) R.string.on else R.string.off)) {
-            askPassword(this, R.string.backup_password, R.string.password_warning) {
+            askPassword(this, getString(R.string.backup_password), R.string.password_warning) {
                 if (it != null) backup.edit().putString("password", it).apply()
                 fill()
             }

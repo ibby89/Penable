@@ -7,16 +7,15 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorFilter
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.widget.EditText
@@ -46,6 +45,8 @@ val ON_CREATE get() = pick(0xFFFFFFFF, 0xFF2A0F0A)
 val DANGER get() = pick(0xFFA3261C, 0xFFFF8F84)
 /** Handles, outlines and bars drawn over a page or picture, which stay as they are in the dark. */
 const val ON_PAGE = 0xFF232428.toInt()
+/** A bookmark on a picture of a page. */
+const val ON_PAGE_MARK = 0xFFB23A28.toInt()
 
 const val EXTRA_NOTEBOOK = "notebook"
 const val EXTRA_PAGE = "page"
@@ -143,26 +144,16 @@ fun swatch(context: Context, color: Int, name: String, chosen: Boolean, onPick: 
     setOnClickListener { onPick() }
 }
 
-/** Fills its width with the picture and shows it from the top, where writing starts. */
-class TopCropImage(context: Context) : ImageView(context) {
-    init {
-        scaleType = ScaleType.MATRIX
-    }
-
-    override fun setImageBitmap(bitmap: Bitmap?) {
-        super.setImageBitmap(bitmap)
-        fit()
-    }
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = fit()
-
-    private fun fit() {
-        val picture = drawable ?: return
-        if (width == 0 || picture.intrinsicWidth <= 0) return
-        val scale = width.toFloat() / picture.intrinsicWidth
-        imageMatrix = Matrix().apply { setScale(scale, scale) }
-    }
+/** The round mark on a picture while things are being selected: ticked if it is. */
+fun Context.tick(on: Boolean, sizeDp: Int = 26) = ImageView(this).apply {
+    background = if (on) rounded(ACCENT, sizeDp / 2) else rounded(SURFACE, sizeDp / 2, MUTED)
+    if (on) setImageResource(R.drawable.ic_check)
+    imageTintList = ColorStateList.valueOf(ON_ACCENT)
+    setPadding(dp(4), dp(4), dp(4), dp(4))
 }
+
+fun Context.tickPlace(sizeDp: Int = 26) =
+    FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp), Gravity.BOTTOM or Gravity.END).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) }
 
 /** Keeps content clear of the status and navigation bars and the keyboard. */
 @Suppress("DEPRECATION")
